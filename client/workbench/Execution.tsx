@@ -4,9 +4,10 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View, type TextStyle } from "react-native";
 import { issueInsightsRpc, taskLogRpc } from "../../shared/contracts";
-import { asList, useQuery, type ApiFn } from "./api";
+import { asList, isDocumentHidden, useQuery, type ApiFn } from "./api";
 import { Avatar, IconBtn, Tag, type Ui } from "./bits";
 import { displayMentions, relTime, type Agent, type Comment, type IssueStatusEntry } from "./model";
+import { useWorkbench } from "./context";
 
 export interface TaskRun {
   id: string;
@@ -66,11 +67,14 @@ export function RunningResponseRow({
   task: TaskRun;
   agent: Agent | null;
   onOpenLog(id: string): void;
-  onStop(task: TaskRun): void;
+  onStop?(task: TaskRun): void;
 }) {
   const logRpc = useRpc(taskLogRpc);
   const logRef = useRef(logRpc);
   logRef.current = logRpc;
+  const scope = useWorkbench();
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const [step, setStep] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const taskId = task.id;
@@ -80,7 +84,11 @@ export function RunningResponseRow({
     let timer: ReturnType<typeof setTimeout> | null = null;
     const load = async () => {
       try {
-        const result = await logRef.current({ taskId });
+        const result = await logRef.current({
+          taskId,
+          serverId: scopeRef.current.server?.id,
+          workspaceId: scopeRef.current.workspaceId || undefined,
+        });
         if (!alive) return;
         const msgs = (result.messages ?? []) as { type?: string; tool?: string; input?: Record<string, unknown>; content?: string }[];
         for (let i = msgs.length - 1; i >= 0; i--) {
@@ -143,7 +151,9 @@ export function RunningResponseRow({
         <Text style={ui.s.tiny}>{fmtDuration(runDurationMs(task))}</Text>
         <Icon name="ChevronRight" size={12} color={ui.c.faint} />
       </Pressable>
-      <IconBtn ui={ui} icon="Square" label={t("Execution.6")} onPress={() => onStop(task)} />
+      {onStop ? (
+        <IconBtn ui={ui} icon="Square" label={t("Execution.6")} onPress={() => onStop(task)} />
+      ) : null}
     </View>
   );
 }
@@ -228,15 +238,21 @@ export interface WorkingAgent {
 }
 
 /** 工作区里正在跑任务的智能体 → issue 映射，供看板/列表打运行中标记。 */
-export function useWorkingAgents(api: ApiFn, key: string): Map<string, WorkingAgent> {
-  const query = useQuery(api, "/api/working-agents", { pollMs: 10000, select: (data) => asList<WorkingAgent>(data, "agents", "working_agents") }, key);
+export function useWorkingAgents(api: ApiFn, key: string, enabled = true): Map<string, WorkingAgent> {
+  const query = useQuery(
+    api,
+    enabled ? "/api/working-agents" : null,
+    { pollMs: 10000, select: (data) => asList<WorkingAgent>(data, "agents", "working_agents") },
+    `${key}:working:${enabled ? "on" : "off"}`,
+  );
   return useMemo(() => {
     const map = new Map<string, WorkingAgent>();
+    if (!enabled) return map;
     for (const agent of query.data ?? []) {
       for (const issueId of agent.issue_ids ?? []) map.set(issueId, agent);
     }
     return map;
-  }, [query.data]);
+  }, [query.data, enabled]);
 }
 
 export interface IssueInsights {
@@ -247,46 +263,132 @@ export interface IssueInsights {
 }
 
 /** 服务端聚合 task-runs / usage / timeline / comments，避免客户端逐条查询的不稳定。 */
-export function useIssueInsights(issueId: string, bump: number, ready = true): IssueInsights & { loading: boolean; refresh: () => void } {
+export interface IssueInsightsFailed {
+  runs: boolean;
+  usage: boolean;
+  timeline: boolean;
+  comments: boolean;
+}
+
+const NO_INSIGHTS_FAILURE: IssueInsightsFailed = { runs: false, usage: false, timeline: false, comments: false };
+
+export function useIssueInsights(
+  issueId: string,
+  bump: number,
+  ready = true,
+): IssueInsights & { loading: boolean; loadedFor: string | null; failed: IssueInsightsFailed; refresh: () => void } {
   const fetchRpc = useRpc(issueInsightsRpc);
   const fetchRef = useRef(fetchRpc);
   fetchRef.current = fetchRpc;
-  const [data, setData] = useState<IssueInsights>({ runs: [], usage: null, timeline: [], comments: [] });
+  const ctx = useWorkbench();
+  const serverId = ctx.server?.id;
+  const workspaceId = ctx.workspaceId;
+  const scopeKey = `${issueId}:${serverId ?? ""}:${workspaceId}`;
+  const empty = (): IssueInsights => ({ runs: [], usage: null, timeline: [], comments: [] });
+  const [data, setData] = useState<IssueInsights>(empty);
   const [loading, setLoading] = useState(true);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [failed, setFailed] = useState<IssueInsightsFailed>(NO_INSIGHTS_FAILURE);
   const [tick, setTick] = useState(0);
+
+  // Reset immediately when the issue or workspace context changes so previous
+  // data never leaks into the new detail view.
+  useEffect(() => {
+    setData(empty());
+    setLoading(true);
+    setLoadedFor(null);
+    setFailed(NO_INSIGHTS_FAILURE);
+  }, [scopeKey]);
 
   useEffect(() => {
     if (!issueId || !ready) return;
     let alive = true;
+    let inFlight = false;
+    let ticket = 0;
     const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      const mine = ++ticket;
       try {
-        const result = await fetchRef.current({ issueId });
-        if (!alive) return;
+        const result = await fetchRef.current({
+          issueId,
+          serverId,
+          workspaceId: workspaceId || undefined,
+        });
+        if (!alive || mine !== ticket) return;
+        const failed = (result.failed ?? { runs: false, usage: false, timeline: false, comments: false }) as {
+          runs?: boolean;
+          usage?: boolean;
+          timeline?: boolean;
+          comments?: boolean;
+        };
         const runs = (result.runs ?? []) as unknown as TaskRun[];
         const timeline = (result.timeline ?? []) as unknown as TimelineEntry[];
         const comments = (result.comments ?? []) as unknown as Comment[];
         const usage = (result.usage ?? null) as IssueUsage | null;
-        setData((prev) => ({
-          runs: runs.length > 0 ? runs : prev.runs,
-          usage: usage && Object.keys(usage).length > 0 ? usage : prev.usage,
-          timeline: timeline.length > 0 ? timeline : prev.timeline,
-          comments: comments.length > 0 ? comments : prev.comments,
-        }));
+        setData((prev) => {
+          const next = {
+            runs: failed.runs ? prev.runs : runs,
+            usage: failed.usage ? prev.usage : usage && Object.keys(usage).length > 0 ? usage : null,
+            timeline: failed.timeline ? prev.timeline : timeline,
+            comments: failed.comments ? prev.comments : comments,
+          };
+          const signature = (d: IssueInsights) =>
+            JSON.stringify([
+              d.runs,
+              d.timeline,
+              d.usage,
+              d.comments.map((c) => [c.id, c.updated_at, c.resolved_at, c.content ?? null, c.actor_source ?? null]),
+            ]);
+          return signature(prev) === signature(next) ? prev : next;
+        });
+        setFailed((prev) => {
+          const next = {
+            runs: failed.runs === true,
+            usage: failed.usage === true,
+            timeline: failed.timeline === true,
+            comments: failed.comments === true,
+          };
+          return prev.runs === next.runs &&
+            prev.usage === next.usage &&
+            prev.timeline === next.timeline &&
+            prev.comments === next.comments
+            ? prev
+            : next;
+        });
+        if (!failed.comments) setLoadedFor(issueId);
         setLoading(false);
       } catch {
         // 保留上一次数据，下一轮轮询自愈；退出 loading 避免永久转圈
-        setLoading(false);
+        if (alive) {
+          setFailed((prev) =>
+            prev.runs && prev.usage && prev.timeline && prev.comments
+              ? prev
+              : { runs: true, usage: true, timeline: true, comments: true },
+          );
+          setLoading(false);
+        }
+      } finally {
+        inFlight = false;
       }
     };
     void load();
-    const timer = setInterval(() => void load(), 8000);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = (delay: number) => {
+      timer = setTimeout(() => {
+        if (!alive) return;
+        if (!isDocumentHidden()) void load();
+        schedule(4000 + Math.floor(Math.random() * 400));
+      }, delay);
+    };
+    schedule(4000 + Math.floor(Math.random() * 600));
     return () => {
       alive = false;
-      clearInterval(timer);
+      if (timer) clearTimeout(timer);
     };
-  }, [issueId, bump, tick, ready]);
+  }, [issueId, serverId, workspaceId, bump, tick, ready]);
 
-  return { ...data, loading, refresh: () => setTick((v) => v + 1) };
+  return { ...data, loading, loadedFor, failed, refresh: () => setTick((v) => v + 1) };
 }
 
 function str(v: unknown): string {
@@ -656,6 +758,9 @@ export function useTaskSteps(taskId: string | null, running: boolean, startedAt:
   const logRpc = useRpc(taskLogRpc);
   const logRef = useRef(logRpc);
   logRef.current = logRpc;
+  const scope = useWorkbench();
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const [messages, setMessages] = useState<RawMessage[]>([]);
   const [loading, setLoading] = useState(Boolean(taskId));
   useEffect(() => {
@@ -665,7 +770,11 @@ export function useTaskSteps(taskId: string | null, running: boolean, startedAt:
     setLoading(true);
     const load = async () => {
       try {
-        const result = await logRef.current({ taskId });
+        const result = await logRef.current({
+          taskId,
+          serverId: scopeRef.current.server?.id,
+          workspaceId: scopeRef.current.workspaceId || undefined,
+        });
         if (!alive) return;
         setMessages((result.messages ?? []) as RawMessage[]);
         setLoading(false);

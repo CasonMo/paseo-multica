@@ -27,8 +27,8 @@ export function Shell() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    injectChrome(ui.c.dark);
-  }, [ui.c.dark]);
+    injectChrome(ui.c.dark, ui.c.scrollThumb, ui.c.scrollThumbHover);
+  }, [ui.c.dark, ui.c.scrollThumb, ui.c.scrollThumbHover]);
 
   const switchWorkspace = async (id: string) => {
     setPickerOpen(false);
@@ -51,7 +51,7 @@ export function Shell() {
         ) : page === "issues" ? (
           <IssuesPage />
         ) : page === "issue" ? (
-          <IssueDetailPage issueId={params.id ?? ""} />
+          <IssueDetailPage key={params.id ?? ""} issueId={params.id ?? ""} />
         ) : page === "docs" ? (
           <DocsPage docId={params.id} folderId={params.folderId} edit={params.edit} />
         ) : page === "projects" ? (
@@ -69,7 +69,7 @@ export function Shell() {
         ) : page === "autopilot" ? (
           <AutomationPage key={params.filter ?? "all"} initialFilter={params.filter as Filter} />
         ) : (
-          <SettingsPage key={params.tab ?? "connection"} initialTab={params.tab as "connection" | "workspace" | "account" | "api"} />
+          <SettingsPage key={params.tab ?? "connection"} initialTab={params.tab as "connection" | "workspace" | "display" | "account" | "api"} />
         )}
       </View>
 

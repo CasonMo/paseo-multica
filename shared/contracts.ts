@@ -17,11 +17,23 @@ export const serverViewSchema = z.object({
 });
 export type ServerView = z.infer<typeof serverViewSchema>;
 
+export const uiDensitySchema = z.enum(["default", "compact", "dense"]);
+export type UiDensity = z.infer<typeof uiDensitySchema>;
+
 export const connectionsViewSchema = z.object({
   activeServerId: z.string().nullable(),
   servers: z.array(serverViewSchema),
   allowInternal: z.boolean(),
   coCreateDismissed: z.boolean(),
+  hideUnassigned: z.boolean(),
+  hideCardProject: z.boolean(),
+  hideNewButton: z.boolean(),
+  issuePopup: z.boolean(),
+  priorityDots: z.boolean(),
+  mcpAuthorAsAgent: z.boolean(),
+  hideMcpAvatar: z.boolean(),
+  uiDensity: uiDensitySchema,
+  titleLines: z.number().int().min(0).max(20),
   storePath: z.string(),
 });
 export type ConnectionsView = z.infer<typeof connectionsViewSchema>;
@@ -155,8 +167,30 @@ export const workspaceSelectRpc = defineRpc({
 
 export const preferencesSaveRpc = defineRpc({
   name: "connections.preferences",
-  input: z.object({ allowInternal: z.boolean().optional(), coCreateDismissed: z.boolean().optional() }),
+  input: z.object({
+    allowInternal: z.boolean().optional(),
+    coCreateDismissed: z.boolean().optional(),
+    hideUnassigned: z.boolean().optional(),
+    hideCardProject: z.boolean().optional(),
+    hideNewButton: z.boolean().optional(),
+    issuePopup: z.boolean().optional(),
+    priorityDots: z.boolean().optional(),
+    mcpAuthorAsAgent: z.boolean().optional(),
+    hideMcpAvatar: z.boolean().optional(),
+    uiDensity: uiDensitySchema.optional(),
+    titleLines: z.number().int().min(0).max(20).optional(),
+  }),
   output: connectionsViewSchema,
+});
+
+export const issueCommentCountsRpc = defineRpc({
+  name: "workbench.issue_comment_counts",
+  input: z.object({
+    issueIds: z.array(z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/)).max(200),
+    serverId: z.string().optional(),
+    workspaceId: z.string().optional(),
+  }),
+  output: z.object({ counts: z.record(z.string(), z.number().int().nonnegative()) }),
 });
 
 export const bootstrapRpc = defineRpc({
@@ -191,19 +225,33 @@ export const inboxBadgeRpc = defineRpc({
 
 export const issueInsightsRpc = defineRpc({
   name: "workbench.issue_insights",
-  input: z.object({ issueId: z.string() }),
+  input: z.object({
+    issueId: z.string(),
+    serverId: z.string().optional(),
+    workspaceId: z.string().optional(),
+  }),
   output: z.object({
     runs: z.array(z.record(z.string(), z.unknown())),
     usage: z.record(z.string(), z.unknown()),
     timeline: z.array(z.record(z.string(), z.unknown())),
     comments: z.array(z.record(z.string(), z.unknown())),
+    failed: z.object({
+      runs: z.boolean(),
+      usage: z.boolean(),
+      timeline: z.boolean(),
+      comments: z.boolean(),
+    }),
     error: z.string().nullable(),
   }),
 });
 
 export const taskLogRpc = defineRpc({
   name: "workbench.task_log",
-  input: z.object({ taskId: z.string() }),
+  input: z.object({
+    taskId: z.string(),
+    serverId: z.string().optional(),
+    workspaceId: z.string().optional(),
+  }),
   output: z.object({
     messages: z.array(z.record(z.string(), z.unknown())),
     error: z.string().nullable(),

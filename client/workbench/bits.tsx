@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Modal as RNModal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +16,7 @@ import {
 } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent, StyleProp, TextStyle, ViewStyle } from "react-native";
 import { pickTextColor } from "./model";
+import { useWorkbench } from "./context";
 
 export type Tone = "default" | "accent" | "success" | "warning" | "danger" | "muted";
 
@@ -73,12 +75,9 @@ const DARK: typeof LIGHT = {
 };
 
 function isDark(surface: string): boolean {
-  const hex = surface.replace("#", "");
-  if (hex.length < 6) return false;
-  const r = parseInt(hex.slice(0, 2), 16);
-  const g = parseInt(hex.slice(2, 4), 16);
-  const b = parseInt(hex.slice(4, 6), 16);
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
+  const color = parseColor(surface);
+  if (!color) return false;
+  return (0.299 * color.r + 0.587 * color.g + 0.114 * color.b) / 255 < 0.5;
 }
 
 const CHROME_ID = "multica-chrome";
@@ -92,6 +91,130 @@ const CHROME_CSS = `
 }
 `;
 
+type Rgba = { r: number; g: number; b: number; a: number };
+
+function parseColor(input: string | undefined | null): Rgba | null {
+  if (!input) return null;
+  const value = input.trim();
+  let match = /^#([0-9a-f]{3,4})$/i.exec(value);
+  if (match) {
+    const hex = match[1]!;
+    return {
+      r: parseInt(hex[0]! + hex[0]!, 16),
+      g: parseInt(hex[1]! + hex[1]!, 16),
+      b: parseInt(hex[2]! + hex[2]!, 16),
+      a: hex.length === 4 ? parseInt(hex[3]! + hex[3]!, 16) / 255 : 1,
+    };
+  }
+  match = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(value);
+  if (match) {
+    const hex = match[1]!;
+    return {
+      r: parseInt(hex.slice(0, 2), 16),
+      g: parseInt(hex.slice(2, 4), 16),
+      b: parseInt(hex.slice(4, 6), 16),
+      a: match[2] ? parseInt(match[2], 16) / 255 : 1,
+    };
+  }
+  match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/i.exec(value);
+  if (match) {
+    const alpha = match[4]?.endsWith("%")
+      ? parseFloat(match[4]) / 100
+      : match[4]
+        ? parseFloat(match[4])
+        : 1;
+    return {
+      r: Math.round(parseFloat(match[1]!)),
+      g: Math.round(parseFloat(match[2]!)),
+      b: Math.round(parseFloat(match[3]!)),
+      a: Number.isFinite(alpha) ? alpha : 1,
+    };
+  }
+  return null;
+}
+
+function clampChannel(value: number): number {
+  return Math.min(255, Math.max(0, Math.round(value)));
+}
+
+function toCss(color: Rgba): string {
+  if (color.a < 1) return `rgba(${clampChannel(color.r)},${clampChannel(color.g)},${clampChannel(color.b)},${color.a})`;
+  const hex = (n: number) => clampChannel(n).toString(16).padStart(2, "0");
+  return `#${hex(color.r)}${hex(color.g)}${hex(color.b)}`;
+}
+
+/** Mix color `from` toward `to` by `amount` (0..1). Falls back to `from` when unparsable. */
+function mixColor(from: string | undefined | null, to: string | undefined | null, amount: number, fallback: string): string {
+  const a = parseColor(from);
+  const b = parseColor(to);
+  if (!a) return typeof from === "string" && from.trim() ? from : fallback;
+  if (!b) return typeof to === "string" && to.trim() ? to : fallback;
+  const w = Math.min(1, Math.max(0, amount));
+  return toCss({
+    r: a.r + (b.r - a.r) * w,
+    g: a.g + (b.g - a.g) * w,
+    b: a.b + (b.b - a.b) * w,
+    a: a.a + (b.a - a.a) * w,
+  });
+}
+
+function withAlpha(color: string | undefined | null, alpha: number, fallback: string): string {
+  const parsed = parseColor(color);
+  if (!parsed) return fallback;
+  return toCss({ ...parsed, a: alpha });
+}
+
+function pickThemeColor(value: string | undefined | null, fallback: string): string {
+  return parseColor(value) ? value!.trim() : fallback;
+}
+
+/** Derive the plugin palette from the host Paseo theme; static LIGHT/DARK stay as fallbacks only. */
+function themeTokens(theme: PluginTheme): { tokens: typeof LIGHT; dark: boolean; accentFg: string } {
+  const colors = theme.colors;
+  const surface0 = pickThemeColor(colors.surface0, "#fbfbfb");
+  const dark = isDark(surface0);
+  const base = dark ? DARK : LIGHT;
+  const surface1 = pickThemeColor(colors.surface1, base.card);
+  const surface2 = pickThemeColor(colors.surface2, base.fill);
+  const foreground = pickThemeColor(colors.foreground, base.fg);
+  const foregroundMuted = pickThemeColor(colors.foregroundMuted, base.muted);
+  const border = pickThemeColor(colors.border, base.border);
+  const accent = pickThemeColor(colors.accent, base.brand);
+  const accentFg = pickThemeColor(colors.accentForeground, base.primaryFg);
+  const success = pickThemeColor(colors.statusSuccess, base.success);
+  const warning = pickThemeColor(colors.statusWarning, base.warning);
+  const danger = pickThemeColor(colors.statusDanger, base.danger);
+
+  const tokens: typeof LIGHT = {
+    ...base,
+    fg: foreground,
+    muted: foregroundMuted,
+    faint: mixColor(foregroundMuted, surface0, 0.35, base.faint),
+    shell: surface0,
+    canvas: surface0,
+    card: surface1,
+    fill: surface2,
+    fillHover: mixColor(surface2, foreground, dark ? 0.08 : 0.05, base.fillHover),
+    fillStrong: mixColor(surface2, foreground, dark ? 0.16 : 0.1, base.fillStrong),
+    border,
+    line: mixColor(border, surface0, 0.4, base.line),
+    primary: accent,
+    primaryFg: accentFg,
+    brand: accent,
+    success,
+    warning,
+    danger,
+    info: accent,
+    high: mixColor(warning, danger, 0.35, base.high),
+    shadow: dark ? DARK.shadow : LIGHT.shadow,
+    shadowLift: dark ? DARK.shadowLift : LIGHT.shadowLift,
+    scrim: dark ? DARK.scrim : LIGHT.scrim,
+    scrollThumb: withAlpha(foreground, dark ? 0.22 : 0.16, base.scrollThumb),
+    scrollThumbHover: withAlpha(foreground, dark ? 0.36 : 0.28, base.scrollThumbHover),
+  };
+  return { tokens, dark, accentFg };
+}
+
 type ChromeStyle = { textContent: string };
 type ChromeDoc = {
   createElement(tag: "style"): ChromeStyle & { id: string };
@@ -100,7 +223,7 @@ type ChromeDoc = {
 };
 
 /** The host leaves scrollbars and text font at the browser default; both read as "not Multica". */
-export function injectChrome(dark: boolean) {
+export function injectChrome(dark: boolean, thumb?: string, thumbHover?: string) {
   const doc = (globalThis as { document?: ChromeDoc }).document;
   if (!doc) return;
   let style = doc.getElementById(CHROME_ID);
@@ -111,11 +234,13 @@ export function injectChrome(dark: boolean) {
     style = created;
   }
   const t = dark ? DARK : LIGHT;
+  const scrollThumb = thumb ?? t.scrollThumb;
+  const scrollThumbHover = thumbHover ?? t.scrollThumbHover;
   style.textContent =
     CHROME_CSS +
-    `[data-testid="multica"] * { scrollbar-color: ${t.scrollThumb} transparent; }
-[data-testid="multica"] ::-webkit-scrollbar-thumb { background-color: ${t.scrollThumb}; }
-[data-testid="multica"] ::-webkit-scrollbar-thumb:hover { background-color: ${t.scrollThumbHover}; }
+    `[data-testid="multica"] * { scrollbar-color: ${scrollThumb} transparent; }
+[data-testid="multica"] ::-webkit-scrollbar-thumb { background-color: ${scrollThumb}; }
+[data-testid="multica"] ::-webkit-scrollbar-thumb:hover { background-color: ${scrollThumbHover}; }
 [data-testid="multica"] pre { overflow-x: auto; max-width: 100%; }
 [data-testid="multica"] table { display: block; overflow-x: auto; max-width: 100%; }
 [data-testid="multica"] p, [data-testid="multica"] li, [data-testid="multica"] code { overflow-wrap: anywhere; }
@@ -123,9 +248,10 @@ export function injectChrome(dark: boolean) {
 }
 
 export function useUi(theme: PluginTheme, compact: boolean) {
+  const density = useWorkbench().density;
   return useMemo(() => {
-    const dark = isDark(theme.colors.surface0);
-    const t = dark ? DARK : LIGHT;
+    const { tokens: t, dark, accentFg } = themeTokens(theme);
+    const d = density === "dense" ? 2 : density === "compact" ? 1 : 0;
     const styles = StyleSheet.create({
       card: {
         backgroundColor: t.card,
@@ -134,7 +260,7 @@ export function useUi(theme: PluginTheme, compact: boolean) {
         borderRadius: 12,
         boxShadow: t.shadow,
       },
-      cardPad: { padding: compact ? 12 : 16 },
+      cardPad: { padding: d === 2 ? 8 : d === 1 ? 11 : compact ? 12 : 16 },
       panel: {
         backgroundColor: t.card,
         borderColor: t.border,
@@ -154,10 +280,10 @@ export function useUi(theme: PluginTheme, compact: boolean) {
       menuItem: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 10,
-        minHeight: 32,
-        paddingHorizontal: 8,
-        paddingVertical: 6,
+        gap: d ? 7 : 10,
+        minHeight: d ? 27 : 32,
+        paddingHorizontal: d ? 6 : 8,
+        paddingVertical: d ? 3 : 6,
         borderRadius: 6,
       },
       row: { flexDirection: "row", alignItems: "center" },
@@ -168,14 +294,14 @@ export function useUi(theme: PluginTheme, compact: boolean) {
       gap8: { gap: 8 },
       gap12: { gap: 12 },
       gap16: { gap: 16 },
-      title: { color: t.fg, fontSize: 20, fontWeight: "600", letterSpacing: -0.2 },
-      h2: { color: t.fg, fontSize: 14, fontWeight: "600" },
-      h3: { color: t.fg, fontSize: 13, fontWeight: "600" },
-      sectionHead: { color: t.fg, fontSize: 13, fontWeight: "500" },
-      body: { color: t.fg, fontSize: 14, lineHeight: 20 },
-      muted: { color: t.muted, fontSize: 13 },
-      tiny: { color: t.muted, fontSize: 12 },
-      idText: { color: t.muted, fontSize: 12 },
+      title: { color: t.fg, fontSize: d === 2 ? 17 : d === 1 ? 18 : 20, fontWeight: "600", letterSpacing: -0.2 },
+      h2: { color: t.fg, fontSize: d ? 13 : 14, fontWeight: "600" },
+      h3: { color: t.fg, fontSize: d ? 12.5 : 13, fontWeight: "600" },
+      sectionHead: { color: t.fg, fontSize: d ? 12.5 : 13, fontWeight: "500" },
+      body: { color: t.fg, fontSize: d === 2 ? 13 : d === 1 ? 13.5 : 14, lineHeight: d === 2 ? 18 : d === 1 ? 19 : 20 },
+      muted: { color: t.muted, fontSize: d === 2 ? 12 : d === 1 ? 12.5 : 13 },
+      tiny: { color: t.muted, fontSize: d === 2 ? 11 : d === 1 ? 11.5 : 12 },
+      idText: { color: t.muted, fontSize: d === 2 ? 11 : d === 1 ? 11.5 : 12 },
       mono: { color: t.fg, fontSize: 12, fontFamily: "Menlo" },
       label: { color: t.muted, fontSize: 12, fontWeight: "500" },
       press: { borderRadius: 8 },
@@ -186,46 +312,46 @@ export function useUi(theme: PluginTheme, compact: boolean) {
         borderColor: t.border,
         borderWidth: 1,
         borderRadius: 8,
-        paddingHorizontal: 11,
-        paddingVertical: 8,
+        paddingHorizontal: d ? 8 : 11,
+        paddingVertical: d ? 5 : 8,
         color: t.fg,
-        fontSize: 14,
-        minHeight: 32,
+        fontSize: d ? 13 : 14,
+        minHeight: d === 2 ? 26 : d === 1 ? 28 : 32,
       },
       inputMulti: { minHeight: 110, textAlignVertical: "top", paddingTop: 10 },
       inputCode: { fontFamily: "Menlo", fontSize: 12 },
       chip: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
+        gap: d ? 4 : 6,
+        paddingHorizontal: d ? 7 : 10,
+        paddingVertical: d ? 3 : 5,
         borderRadius: 8,
         borderWidth: 1,
         borderColor: "transparent",
         backgroundColor: t.fill,
       },
       chipActive: { backgroundColor: t.card, borderColor: t.border, boxShadow: t.shadow },
-      chipText: { color: t.muted, fontSize: 13, fontWeight: "500" },
+      chipText: { color: t.muted, fontSize: d ? 12 : 13, fontWeight: "500" },
       chipTextActive: { color: t.fg, fontWeight: "600" },
       btn: {
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "center",
-        gap: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
+        gap: d ? 4 : 6,
+        paddingHorizontal: d ? 7 : 10,
+        paddingVertical: d ? 3 : 6,
         borderRadius: 8,
         borderWidth: 1,
         borderColor: t.border,
         backgroundColor: t.card,
-        minHeight: 32,
+        minHeight: d === 2 ? 26 : d === 1 ? 28 : 32,
       },
       btnPrimary: { backgroundColor: t.primary, borderColor: t.primary },
       btnDanger: { backgroundColor: "transparent", borderColor: t.danger },
       btnGhost: { backgroundColor: "transparent", borderColor: "transparent" },
       btnDisabled: { opacity: 0.45 },
-      btnText: { color: t.fg, fontSize: 13, fontWeight: "500" },
+      btnText: { color: t.fg, fontSize: d ? 12 : 13, fontWeight: "500" },
       btnTextPrimary: { color: t.primaryFg },
       btnTextDanger: { color: t.danger },
       iconBtn: { padding: 6, borderRadius: 6 },
@@ -247,10 +373,10 @@ export function useUi(theme: PluginTheme, compact: boolean) {
       listRow: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 10,
-        minHeight: 32,
-        paddingVertical: 6,
-        paddingHorizontal: 12,
+        gap: d ? 7 : 10,
+        minHeight: d ? 27 : 32,
+        paddingVertical: d ? 3 : 6,
+        paddingHorizontal: d ? 8 : 12,
         borderRadius: 6,
       },
       hoverSurface: { backgroundColor: t.fill },
@@ -258,11 +384,11 @@ export function useUi(theme: PluginTheme, compact: boolean) {
       navItem: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
+        gap: d ? 7 : 10,
+        paddingHorizontal: d ? 8 : 12,
+        paddingVertical: d ? 3 : 6,
         borderRadius: 8,
-        minHeight: 32,
+        minHeight: d ? 27 : 32,
       },
       navActive: { backgroundColor: t.fillStrong },
       navText: { color: t.muted, fontSize: 14, fontWeight: "400" },
@@ -293,13 +419,13 @@ export function useUi(theme: PluginTheme, compact: boolean) {
       ...t,
       dark,
       accent: t.brand,
-      accentFg: "#ffffff",
+      accentFg,
       surface0: t.canvas,
       surface1: t.card,
       surface2: t.fill,
     };
-    return { c: palette, s: styles, compact };
-  }, [theme, compact]);
+    return { c: palette, s: styles, compact, density };
+  }, [theme, compact, density]);
 }
 
 export type Ui = ReturnType<typeof useUi>;
@@ -320,6 +446,70 @@ export function Card({
 
 export function Divider({ ui, style, color }: { ui: Ui; style?: StyleProp<ViewStyle>; color?: string }) {
   return <View style={[ui.s.divider, color ? { backgroundColor: color } : null, style]} />;
+}
+
+/** Centered overlay modal hosted in a React Native modal so it stays above another RNModal (e.g. the issue popup). */
+export function OverlayModal({
+  ui,
+  open,
+  onClose,
+  title,
+  icon,
+  children,
+  maxWidth = 520,
+}: {
+  ui: Ui;
+  open: boolean;
+  onClose(): void;
+  title: string;
+  icon?: ReactNode;
+  children: ReactNode;
+  maxWidth?: number;
+}) {
+  if (!open) return null;
+  return (
+    <RNModal transparent visible animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: ui.c.scrim, alignItems: "center", justifyContent: "center", padding: 16 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("Execution.32")}
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          style={{
+            width: "94%",
+            maxWidth,
+            maxHeight: "88%",
+            backgroundColor: ui.c.card,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: ui.c.border,
+            boxShadow: ui.c.shadowLift,
+            overflow: "hidden",
+          }}
+        >
+          <View
+            style={[
+              ui.s.row,
+              {
+                gap: 8,
+                paddingHorizontal: 16,
+                paddingVertical: 12,
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: ui.c.line,
+              },
+            ]}
+          >
+            {icon}
+            <Text style={[ui.s.h2, { flex: 1 }]}>{title}</Text>
+            <IconBtn ui={ui} icon="X" label={t("Execution.32")} onPress={onClose} />
+          </View>
+          <View style={{ padding: 16, gap: 12 }}>{children}</View>
+        </View>
+      </View>
+    </RNModal>
+  );
 }
 
 export function Btn({
@@ -550,6 +740,7 @@ export function Select<T extends string>({
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const boxRef = useRef<View | null>(null);
+  const dk = ui.density === "dense" ? 2 : ui.density === "compact" ? 1 : 0;
   const current = options.find((option) => option.value === value);
   const needle = q.trim().toLowerCase();
   const list = needle ? options.filter((option) => option.label.toLowerCase().includes(needle)) : options;
@@ -589,9 +780,9 @@ export function Select<T extends string>({
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
           ui.s.row,
           {
-            gap: 6,
-            minHeight: 32,
-            paddingHorizontal: 10,
+            gap: dk ? 4 : 6,
+            minHeight: dk === 2 ? 26 : dk === 1 ? 28 : 32,
+            paddingHorizontal: dk ? 7 : 10,
             borderRadius: 8,
             borderWidth: 1,
             borderColor: open ? ui.c.accent : ui.c.border,
@@ -602,11 +793,11 @@ export function Select<T extends string>({
           disabled && { opacity: 0.5 },
         ]}
       >
-        {current?.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: current.color }} /> : current?.icon ? <Icon name={current.icon} size={13} color={ui.c.muted} /> : null}
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 13, color: current ? ui.c.fg : ui.c.faint }}>
+        {current?.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: current.color }} /> : current?.icon ? <Icon name={current.icon} size={dk ? 12 : 13} color={ui.c.muted} /> : null}
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: dk ? 12 : 13, color: current ? ui.c.fg : ui.c.faint }}>
           {current?.label ?? placeholder ?? ""}
         </Text>
-        <Icon name="ChevronDown" size={13} color={ui.c.muted} />
+        <Icon name="ChevronDown" size={dk ? 12 : 13} color={ui.c.muted} />
       </Pressable>
       {open ? (
         // 宿主 RN-web 在可滚动 Modal 内绝对定位浮层的堆叠不可靠（选项被表单字段压住/穿透），
@@ -623,7 +814,7 @@ export function Select<T extends string>({
           }}
         >
             {searchable && options.length > 8 ? (
-              <View style={[ui.s.row, { gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: ui.c.line }]}>
+              <View style={[ui.s.row, { gap: 6, paddingHorizontal: dk ? 6 : 8, paddingVertical: dk ? 3 : 6, borderBottomWidth: 1, borderBottomColor: ui.c.line }]}>
                 <Icon name="Search" size={12} color={ui.c.faint} />
                 <TextInput
                   value={q}
@@ -631,11 +822,11 @@ export function Select<T extends string>({
                   autoFocus
                   placeholder={t("ApiExplorer.2")}
                   placeholderTextColor={ui.c.faint}
-                  style={{ flex: 1, fontSize: 12, color: ui.c.fg, paddingVertical: 2 }}
+                  style={{ flex: 1, fontSize: 12, color: ui.c.fg, paddingVertical: dk ? 1 : 2 }}
                 />
               </View>
             ) : null}
-            <ScrollView style={{ maxHeight: 224 }}>
+            <ScrollView style={{ maxHeight: dk ? 180 : 224 }}>
               {list.length === 0 ? <Text style={[ui.s.tiny, { padding: 10 }]}>{t("ApiExplorer.6")}</Text> : null}
               {list.map((option) => (
                 <Pressable
@@ -649,17 +840,17 @@ export function Select<T extends string>({
                   }}
                   style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                     ui.s.row,
-                    { gap: 6, paddingHorizontal: 10, paddingVertical: 7 },
+                    { gap: dk ? 4 : 6, paddingHorizontal: dk ? 7 : 10, paddingVertical: dk === 2 ? 3 : dk === 1 ? 5 : 7 },
                     hovered && { backgroundColor: ui.c.fillHover },
                     pressed && ui.s.pressed,
                     option.value === value && { backgroundColor: ui.c.fillStrong },
                   ]}
                 >
-                  {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : option.icon ? <Icon name={option.icon} size={13} color={ui.c.muted} /> : null}
-                  <Text numberOfLines={1} style={{ flex: 1, fontSize: 12.5, color: ui.c.fg }}>
+                  {option.color ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: option.color }} /> : option.icon ? <Icon name={option.icon} size={dk ? 12 : 13} color={ui.c.muted} /> : null}
+                  <Text numberOfLines={1} style={{ flex: 1, fontSize: dk ? 12 : 12.5, color: ui.c.fg }}>
                     {option.label}
                   </Text>
-                  {option.value === value ? <Icon name="Check" size={13} color={ui.c.accent} /> : null}
+                  {option.value === value ? <Icon name="Check" size={dk ? 12 : 13} color={ui.c.accent} /> : null}
                 </Pressable>
               ))}
             </ScrollView>

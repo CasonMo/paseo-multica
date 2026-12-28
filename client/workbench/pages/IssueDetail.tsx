@@ -1,23 +1,26 @@
 import { t } from "../i18n";
-import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Modal as RNModal,
   Text,
   TextInput,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { Avatar, Btn, Divider, Empty, ErrorNote, Field, IconBtn, LoadingRow, Tag, enterToSend, useUi, type Ui , Select } from "../bits";
+import { Avatar, Btn, Divider, Empty, ErrorNote, Field, IconBtn, LoadingRow, OverlayModal, Tag, enterToSend, useUi, type Ui , Select } from "../bits";
 import { MarkdownWithHtml } from "../MarkdownWithHtml";
+import { markCommentsSeen, seenCommentKey, useCommentCounts } from "../comment-counts";
 import { useKeyboardInset } from "../../use-keyboard-inset";
 import { asList, asRecord, useQuery } from "../api";
 import { refreshInboxBadge } from "../badge";
 import { useWorkbench } from "../context";
 import {
+  displayMentions,
   fmtDateTime,
   issueStatusColor,
   issueStatusIcon,
@@ -49,14 +52,41 @@ import {
 
 const PRIORITIES = ["urgent", "high", "medium", "low", "none"] as const;
 
-export function IssueDetailPage({ issueId }: { issueId: string }) {
+export function IssueDetailPage({ issueId, onClose }: { issueId: string; onClose?: () => void }) {
   const ctx = useWorkbench();
-  const { theme, compact, narrow, stacked, api, statuses, workspaceId, navigate, toast, invalidate, bump } = ctx;
+  return (
+    <IssueDetailInner
+      key={`${ctx.server?.id ?? ""}:${ctx.workspaceId}:${issueId}`}
+      issueId={issueId}
+      onClose={onClose}
+    />
+  );
+}
+
+function IssueDetailInner({ issueId, onClose }: { issueId: string; onClose?: () => void }) {
+  const ctx = useWorkbench();
+  const {
+    theme,
+    compact,
+    narrow,
+    stacked,
+    api,
+    statuses,
+    workspaceId,
+    navigate,
+    toast,
+    invalidate,
+    bump,
+    hideUnassigned,
+    density,
+  } = ctx;
   const ui = useUi(theme, compact);
+  const dk = density === "dense" ? 2 : density === "compact" ? 1 : 0;
   const key = `${workspaceId}:${bump}`;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [mentions, setMentions] = useState<Record<string, { id: string; name: string }[]>>({});
   const [sendingKey, setSendingKey] = useState<string | null>(null);
+  const sendingRef = useRef(false);
   const [mentionFor, setMentionFor] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -76,14 +106,19 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
   const [scrollState, setScrollState] = useState({ canScroll: false, atBottom: true });
   const [seenCount, setSeenCount] = useState(0);
 
-  const issueQuery = useQuery(api, issueId ? `/api/issues/${issueId}` : null, {}, key);
+  const issueQuery = useQuery(api, issueId ? `/api/issues/${issueId}` : null, { pollMs: 4000 }, key);
   const issue = issueQuery.data && typeof issueQuery.data === "object" ? (issueQuery.data as Issue) : null;
-  const parentQuery = useQuery(api, issue?.parent_issue_id ? `/api/issues/${issue.parent_issue_id}` : null, {}, `${key}:parent`);
+  const parentQuery = useQuery(
+    api,
+    issue?.parent_issue_id ? `/api/issues/${issue.parent_issue_id}` : null,
+    { pollMs: 8000 },
+    `${key}:parent`,
+  );
   const parent = parentQuery.data && typeof parentQuery.data === "object" ? (parentQuery.data as Issue) : null;
   const childrenQuery = useQuery(
     api,
     issueId ? `/api/issues/${issueId}/children` : null,
-    { query: { limit: 50 }, select: (data) => asList<Issue>(data, "issues", "children") },
+    { query: { limit: 50 }, pollMs: 8000, select: (data) => asList<Issue>(data, "issues", "children") },
     key,
   );
   const issueLabelsQuery = useQuery(
@@ -104,7 +139,12 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
     { query: { limit: 50 }, select: (data) => asList<Project>(data, "projects") },
     key,
   );
-  const agentsQuery = useQuery(api, "/api/agents", { query: { limit: 50 }, select: (data) => asList<Agent>(data, "agents") }, key);
+  const agentsQuery = useQuery(
+    api,
+    "/api/agents",
+    { query: { limit: 50 }, select: (data) => asList<Agent>(data, "agents") },
+    `${key}:agents`,
+  );
   const membersQuery = useQuery(
     api,
     workspaceId ? `/api/workspaces/${workspaceId}/members` : null,
@@ -132,7 +172,7 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
     api,
     issueId ? `/api/issues/${issueId}/active-task` : null,
     { pollMs: 5000, select: (data) => asList<ActiveTask>(data, "tasks") },
-    key,
+    `${key}:active-task`,
   );
   const activeTasks = (activeTaskQuery.data ?? []).filter(
     (task) => task.status === "running" || task.status === "queued" || task.status === "pending" || task.status === "waiting",
@@ -145,6 +185,16 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
 
   const insights = useIssueInsights(issueId, bump, !ctx.loading);
   const runs = insights.runs;
+  const commentCounts = useCommentCounts([issueId], `${issueId}:${bump}`);
+  const totalComments = commentCounts[issueId];
+
+  useEffect(() => {
+    if (!issueId || insights.loading || insights.loadedFor !== issueId) return;
+    // Only a confirmed full server count may advance the seen marker; the
+    // insights list is capped at 200 comments and would shrink a long thread.
+    if (typeof totalComments !== "number") return;
+    markCommentsSeen(seenCommentKey(ctx.server?.id, ctx.workspaceId, issueId), totalComments);
+  }, [issueId, insights.loading, insights.loadedFor, totalComments, ctx.server?.id, ctx.workspaceId]);
   const triggerOf = (task: ActiveTask): string | null => {
     const att = runs.find((run) => run.id === task.id)?.attribution ?? task.attribution ?? null;
     return att?.evidence?.kind === "comment" ? (att.evidence.ref_id ?? null) : null;
@@ -255,25 +305,33 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
   };
 
   const sendComment = async (key: string, parentId: string | null) => {
-    if (!issue) return;
+    if (!issue || sendingRef.current) return;
     const draft = (drafts[key] ?? "").trim();
     if (!draft) return;
     const content = (mentions[key] ?? []).reduce(
       (text, item) => text.split(`@${item.name}`).join(`[@${item.name}](mention://agent/${item.id})`),
       draft,
     );
+    sendingRef.current = true;
     setSendingKey(key);
-    const body: Record<string, unknown> = { content };
-    if (parentId) body.parent_id = parentId;
-    const result = await api({ method: "POST", path: `/api/issues/${issue.id}/comments`, body });
-    setSendingKey(null);
-    if (result.ok) {
-      setDrafts((prev) => ({ ...prev, [key]: "" }));
-      setMentions((prev) => ({ ...prev, [key]: [] }));
-      closeComposer();
-      insights.refresh();
-      toast.show(parentId ? t("IssueDetail.12") : t("IssueDetail.13"), { variant: "success" });
-    } else toast.error(result.error ?? t("Chat.2"));
+    try {
+      const body: Record<string, unknown> = { content };
+      if (parentId) body.parent_id = parentId;
+      const result = await api({ method: "POST", path: `/api/issues/${issue.id}/comments`, body });
+      if (result.ok) {
+        setDrafts((prev) => ({ ...prev, [key]: "" }));
+        setMentions((prev) => ({ ...prev, [key]: [] }));
+        closeComposer();
+        insights.refresh();
+        invalidate();
+        toast.show(parentId ? t("IssueDetail.12") : t("IssueDetail.13"), { variant: "success" });
+      } else {
+        toast.error(result.error ?? t("Chat.2"));
+      }
+    } finally {
+      sendingRef.current = false;
+      setSendingKey(null);
+    }
   };
 
   const insertMention = (agent: Agent) => {
@@ -378,7 +436,12 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
       <View style={{ padding: 16 }}>
         <ErrorNote ui={ui} message={issueQuery.error} onRetry={issueQuery.refresh} />
         <View style={{ marginTop: 10 }}>
-          <Btn ui={ui} label={t("IssueDetail.32")} icon="ArrowLeft" onPress={() => navigate("issues")} />
+          <Btn
+            ui={ui}
+            label={onClose ? t("Execution.32") : t("IssueDetail.32")}
+            icon={onClose ? "X" : "ArrowLeft"}
+            onPress={() => (onClose ? onClose() : navigate("issues"))}
+          />
         </View>
       </View>
     );
@@ -452,7 +515,20 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
     </View>
   );
 
-  const pad = compact || stacked ? 16 : narrow ? 20 : 28;
+  const pad =
+    density === "dense"
+      ? compact || stacked
+        ? 10
+        : 12
+      : density === "compact"
+        ? compact || stacked
+          ? 12
+          : 16
+        : compact || stacked
+          ? 16
+          : narrow
+            ? 20
+            : 28;
   const half = `${ui.c.line}80`;
   const hasNew = newCount > 0 && !scrollState.atBottom;
   const jumpButton = scrollState.canScroll ? (
@@ -489,8 +565,18 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
 
   const content = (
     <>
+      {insights.failed.runs || insights.failed.usage || insights.failed.timeline || insights.failed.comments ? (
+        <ErrorNote ui={ui} message={t("PaseoPanel.116")} onRetry={insights.refresh} />
+      ) : null}
       <View style={{ gap: 8 }}>
-        <Text style={{ color: ui.c.fg, fontSize: compact ? 20 : 24, fontWeight: "600", lineHeight: compact ? 28 : 32 }}>
+        <Text
+          style={{
+            color: ui.c.fg,
+            fontSize: dk === 2 ? 17 : dk === 1 ? 18 : compact ? 20 : 24,
+            fontWeight: "600",
+            lineHeight: dk === 2 ? 23 : dk === 1 ? 25 : compact ? 28 : 32,
+          }}
+        >
           {issue.title}
         </Text>
         <View style={[ui.s.row, { gap: 10, flexWrap: "wrap" }]}>
@@ -631,7 +717,11 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
           </View>
         ) : comments.length === 0 ? (
           <View style={ui.s.panel}>
-            <Text style={[ui.s.tiny, { padding: 16 }]}>{t("IssueDetail.56")}</Text>
+            {insights.failed.comments ? null : (
+              <Text style={[ui.s.tiny, { padding: 16 }]}>
+                {t("IssueDetail.56")}
+              </Text>
+            )}
             {activeTasks.map((task) => (
               <RunningResponseRow key={task.id} ui={ui} task={task} agent={agentOf(task)} onOpenLog={setRunLogId} onStop={setStopTask} />
             ))}
@@ -693,6 +783,7 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
                       chip={target ? replyChip(target) : null}
                       busy={sendingKey === root.id}
                       agents={agents}
+                      allowMentions
                       mentionOpen={mentionFor === root.id}
                       onMention={() => setMentionFor((prev) => (prev === root.id ? null : root.id))}
                       onCloseMention={() => setMentionFor(null)}
@@ -768,6 +859,7 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
       placeholder={t("IssueDetail.63")}
       busy={sendingKey === "root"}
       agents={agents}
+      allowMentions
       mentionOpen={mentionFor === "root"}
       onMention={() => setMentionFor((prev) => (prev === "root" ? null : "root"))}
       onCloseMention={() => setMentionFor(null)}
@@ -785,20 +877,66 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
             ui={ui}
             value={issue.status}
             disabled={busy}
-            onChange={(next) => void updateIssue({ status: next }, t("IssueDetail.96"))}
+            onChange={(next) => {
+              void updateIssue({ status: next }, t("IssueDetail.96"));
+            }}
             options={statuses.map((entry) => ({ value: entry.key, label: statusLabel(entry), color: entry.color }))}
           />
         </View>
         <View style={{ gap: 4 }}>
           <Text style={ui.s.label}>{t("IssueDetail.66")}</Text>
-          <Select
-            ui={ui}
-            value={issue.priority ?? "none"}
-            disabled={busy}
-            searchable={false}
-            onChange={(next) => void updateIssue({ priority: next }, t("IssueDetail.97"))}
-            options={PRIORITIES.map((value) => ({ value, label: priorityMeta(value).label, icon: priorityMeta(value).icon }))}
-          />
+          <View style={[ui.s.row, { gap: 6, paddingVertical: 2 }]}>
+            {(["urgent", "high", "medium", "low", "none"] as const).map((value) => {
+              const meta = priorityMeta(value);
+              const color =
+                meta.tone === "danger"
+                  ? ui.c.danger
+                  : meta.tone === "warning"
+                    ? ui.c.high
+                    : meta.tone === "accent"
+                      ? ui.c.brand
+                      : ui.c.muted;
+              const selected = (issue.priority ?? "none") === value;
+              return (
+                <Pressable
+                  key={value}
+                  accessibilityRole="button"
+                  accessibilityLabel={meta.label}
+                  accessibilityState={{ selected }}
+                  disabled={busy}
+                  onPress={() => {
+                    if (!selected) void updateIssue({ priority: value }, t("IssueDetail.97"));
+                  }}
+                  style={({ pressed }) => [
+                    {
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderWidth: 2,
+                      borderColor: selected ? color : "transparent",
+                    },
+                    pressed && ui.s.pressed,
+                  ]}
+                >
+                  {value === "none" ? (
+                    <View
+                      style={{
+                        width: 13,
+                        height: 13,
+                        borderRadius: 7,
+                        borderWidth: 2,
+                        borderColor: ui.c.muted,
+                      }}
+                    />
+                  ) : (
+                    <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: color }} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
         <View style={{ gap: 4 }}>
           <Text style={ui.s.label}>{t("IssueDetail.68")}</Text>
@@ -806,7 +944,7 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
             ui={ui}
             value={issue.assignee_id ? `${issue.assignee_type}:${issue.assignee_id}` : ""}
             disabled={busy}
-            placeholder={t("IssueDetail.69")}
+            placeholder={hideUnassigned && !issue.assignee_id ? "" : t("IssueDetail.69")}
             onChange={(next) => {
               if (!next) {
                 void updateIssue({ assignee_type: null, assignee_id: null }, t("IssueDetail.99"));
@@ -817,7 +955,15 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
               void updateIssue({ assignee_type: kind, assignee_id: id }, t("IssueDetail.102", { a: name ?? "" }));
             }}
             options={[
-              { value: "", label: t("IssueDetail.100"), icon: "UserMinus" },
+              ...(hideUnassigned && !issue.assignee_id
+                ? []
+                : [
+                    {
+                      value: "",
+                      label: hideUnassigned ? t("PaseoPanel.101") : t("IssueDetail.100"),
+                      icon: "UserMinus",
+                    },
+                  ]),
               ...agents.map((agent) => ({ value: `agent:${agent.id}`, label: agent.name, icon: "Bot" })),
               ...members.map((member) => ({ value: `member:${member.id}`, label: member.name, icon: "User" })),
             ]}
@@ -920,15 +1066,17 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
           ui.s.row,
           {
             gap: 6,
-            paddingHorizontal: compact ? 10 : 16,
-            height: 48,
+            paddingHorizontal: compact ? (dk === 2 ? 8 : 10) : dk === 2 ? 8 : dk === 1 ? 12 : 16,
+            height: dk === 2 ? 36 : dk === 1 ? 40 : 48,
             borderBottomWidth: StyleSheet.hairlineWidth,
             borderBottomColor: ui.c.line,
             backgroundColor: ui.c.canvas,
           },
         ]}
       >
-        <IconBtn ui={ui} icon="ArrowLeft" label={t("IssueDetail.89")} onPress={() => navigate("issues")} />
+        {onClose ? null : (
+          <IconBtn ui={ui} icon="ArrowLeft" label={t("IssueDetail.89")} onPress={() => navigate("issues")} />
+        )}
         <Text numberOfLines={1} style={{ fontSize: 14, color: ui.c.muted, flexShrink: 1 }}>
           {project?.title ?? t("AgentDetail.3")}
         </Text>
@@ -939,6 +1087,9 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
         <IconBtn ui={ui} icon="Pencil" label={t("IssueDetail.91")} onPress={openEdit} />
         <IconBtn ui={ui} icon="RotateCw" label={t("IssueDetail.92")} onPress={() => void rerun()} />
         <IconBtn ui={ui} icon="Trash2" label={t("IssueDetail.93")} color={ui.c.danger} onPress={() => setConfirmDelete(true)} />
+        {onClose ? (
+          <IconBtn ui={ui} icon="X" label={t("Execution.32")} onPress={onClose} />
+        ) : null}
       </View>
 
       {compact || stacked ? (
@@ -950,7 +1101,12 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
             onLayout={onScrollLayout}
             scrollEventThrottle={16}
             style={{ flex: 1 }}
-            contentContainerStyle={{ padding: pad, paddingBottom: 32, gap: 20 }}
+            contentContainerStyle={{
+              padding: pad,
+              paddingBottom:
+                density === "dense" ? 16 : density === "compact" ? 22 : 32,
+              gap: density === "dense" ? 12 : density === "compact" ? 15 : 20,
+            }}
           >
             {content}
             {composer}
@@ -971,7 +1127,16 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
                 style={{ flex: 1 }}
                 contentContainerStyle={{ padding: pad, paddingBottom: 24 }}
               >
-                <View style={{ width: "100%", maxWidth: 896, alignSelf: "center", gap: 24 }}>{content}</View>
+                <View
+                  style={{
+                    width: "100%",
+                    maxWidth: 896,
+                    alignSelf: "center",
+                    gap: density === "dense" ? 14 : density === "compact" ? 18 : 24,
+                  }}
+                >
+                  {content}
+                </View>
               </ScrollView>
               {jumpButton}
             </View>
@@ -980,89 +1145,123 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
             </View>
           </View>
           <ScrollView
-            style={{ width: narrow ? 224 : 248, flexGrow: 0, flexShrink: 0 }}
-            contentContainerStyle={{ padding: 14, paddingBottom: 28, gap: 14 }}
+            style={{
+              width: dk === 2 ? (narrow ? 196 : 210) : dk === 1 ? (narrow ? 210 : 228) : narrow ? 224 : 248,
+              flexGrow: 0,
+              flexShrink: 0,
+            }}
+            contentContainerStyle={{
+              padding: dk === 2 ? 8 : dk === 1 ? 10 : 14,
+              paddingBottom: dk === 2 ? 16 : dk === 1 ? 20 : 28,
+              gap: dk === 2 ? 8 : dk === 1 ? 10 : 14,
+            }}
           >
             {panel}
           </ScrollView>
         </View>
       )}
 
-      <Modal
+      <OverlayModal
+        ui={ui}
         title={t("IssueDetail.77")}
         icon={<Icon name="Tags" size={16} color={ui.c.muted} />}
         open={labelsOpen}
-        onOpenChange={setLabelsOpen}
+        onClose={() => setLabelsOpen(false)}
       >
-        <Modal.Content>
-          <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 2 }}>
-            {allLabelsQuery.loading && availableLabels.length === 0 ? <LoadingRow ui={ui} /> : null}
-            {!allLabelsQuery.loading && availableLabels.length === 0 ? (
-              <Empty ui={ui} icon="Tags" title={t("IssueDetail.106")} description={t("IssueDetail.107")} />
-            ) : null}
-            {availableLabels.map((label) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("AgentDetail.91", { a: label.name })}
-                key={label.id}
-                disabled={busy}
-                onPress={() => void attachLabel(label)}
-                style={({ pressed }) => [ui.s.menuItem, pressed && ui.s.pressed]}
-              >
-                <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: label.color }} />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 14, color: ui.c.fg }}>{label.name}</Text>
-                  {label.description ? <Text style={ui.s.tiny}>{label.description}</Text> : null}
-                </View>
-                <Icon name="Plus" size={14} color={ui.c.muted} />
-              </Pressable>
-            ))}
-          </ScrollView>
-        </Modal.Content>
-      </Modal>
+        <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 2 }}>
+          {allLabelsQuery.loading && availableLabels.length === 0 ? <LoadingRow ui={ui} /> : null}
+          {!allLabelsQuery.loading && availableLabels.length === 0 ? (
+            <Empty ui={ui} icon="Tags" title={t("IssueDetail.106")} description={t("IssueDetail.107")} />
+          ) : null}
+          {availableLabels.map((label) => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("AgentDetail.91", { a: label.name })}
+              key={label.id}
+              disabled={busy}
+              onPress={() => void attachLabel(label)}
+              style={({ pressed }) => [ui.s.menuItem, pressed && ui.s.pressed]}
+            >
+              <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: label.color }} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, color: ui.c.fg }}>{label.name}</Text>
+                {label.description ? <Text style={ui.s.tiny}>{label.description}</Text> : null}
+              </View>
+              <Icon name="Plus" size={14} color={ui.c.muted} />
+            </Pressable>
+          ))}
+        </ScrollView>
+      </OverlayModal>
 
-      <Modal
+      <OverlayModal
+        ui={ui}
         title={t("IssueDetail.91")}
         icon={<Icon name="Pencil" size={16} color={ui.c.muted} />}
         open={editOpen}
-        onOpenChange={setEditOpen}
+        onClose={() => setEditOpen(false)}
+        maxWidth={640}
       >
-        <Modal.Content>
-          <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 12 }}>
-            <Field ui={ui} label={t("IssueDetail.110")} value={editTitle} onChangeText={setEditTitle} placeholder={t("IssueDetail.111")} />
-            <Field
-              ui={ui}
-              label={t("AgentDetail.97")}
-              value={editDescription}
-              onChangeText={setEditDescription}
-              multiline
-              placeholder={t("IssueDetail.113")}
-            />
-          </ScrollView>
-          <View style={[ui.s.row, { justifyContent: "flex-end", gap: 8, marginTop: 12 }]}>
-            <Btn ui={ui} label={t("AgentDetail.40")} onPress={() => setEditOpen(false)} />
-            <Btn ui={ui} label={t("AgentDetail.72")} tone="primary" onPress={() => void saveEdit()} />
-          </View>
-        </Modal.Content>
-      </Modal>
+        <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 12 }}>
+          <Field ui={ui} label={t("IssueDetail.110")} value={editTitle} onChangeText={setEditTitle} placeholder={t("IssueDetail.111")} />
+          <Field
+            ui={ui}
+            label={t("AgentDetail.97")}
+            value={editDescription}
+            onChangeText={setEditDescription}
+            multiline
+            placeholder={t("IssueDetail.113")}
+          />
+        </ScrollView>
+        <View style={[ui.s.row, { justifyContent: "flex-end", gap: 8, marginTop: 12 }]}>
+          <Btn ui={ui} label={t("AgentDetail.40")} onPress={() => setEditOpen(false)} />
+          <Btn ui={ui} label={t("AgentDetail.72")} tone="primary" onPress={() => void saveEdit()} />
+        </View>
+      </OverlayModal>
 
-      <Modal
-        title={t("IssueDetail.93")}
-        icon={<Icon name="TriangleAlert" size={16} color={ui.c.danger} />}
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-      >
-        <Modal.Content>
-          <View style={{ gap: 12 }}>
-            <Text style={ui.s.body}>{t("IssueDetail.117")} {issue.identifier}{t("IssueDetail.118")}</Text>
-            {children.length > 0 ? <Text style={ui.s.muted}>{t("IssueDetail.152", { a: children.length })}</Text> : null}
-            <View style={[ui.s.row, { justifyContent: "flex-end", gap: 8 }]}>
-              <Btn ui={ui} label={t("AgentDetail.40")} onPress={() => setConfirmDelete(false)} />
-              <Btn ui={ui} label={t("SquadDetail.21")} tone="danger" busy={busy} onPress={() => void removeIssue()} />
+      {confirmDelete ? (
+        <RNModal transparent visible animationType="fade" onRequestClose={() => setConfirmDelete(false)}>
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: ui.c.scrim,
+              alignItems: "center",
+              justifyContent: "center",
+              padding: compact ? 8 : 20,
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("Execution.32")}
+              onPress={() => setConfirmDelete(false)}
+              style={StyleSheet.absoluteFill}
+            />
+            <View
+              style={{
+                width: "90%",
+                maxWidth: 440,
+                backgroundColor: ui.c.card,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: ui.c.border,
+                padding: dk === 2 ? 12 : 16,
+                gap: 12,
+                boxShadow: ui.c.shadowLift,
+              }}
+            >
+              <View style={[ui.s.row, { gap: 8 }]}>
+                <Icon name="TriangleAlert" size={18} color={ui.c.danger} />
+                <Text style={[ui.s.h2]}>{t("IssueDetail.93")}</Text>
+              </View>
+              <Text style={ui.s.body}>{t("IssueDetail.117")} {issue.identifier}{t("IssueDetail.118")}</Text>
+              {children.length > 0 ? <Text style={ui.s.muted}>{t("IssueDetail.152", { a: children.length })}</Text> : null}
+              <View style={[ui.s.row, { justifyContent: "flex-end", gap: 8 }]}>
+                <Btn ui={ui} label={t("AgentDetail.40")} onPress={() => setConfirmDelete(false)} />
+                <Btn ui={ui} label={t("SquadDetail.21")} tone="danger" busy={busy} onPress={() => void removeIssue()} />
+              </View>
             </View>
           </View>
-        </Modal.Content>
-      </Modal>
+        </RNModal>
+      ) : null}
 
       <RunsModal
         ui={ui}
@@ -1082,32 +1281,31 @@ export function IssueDetailPage({ issueId }: { issueId: string }) {
         comments={comments}
         onClose={() => setRunLogId(null)}
       />
-      <Modal
+      <OverlayModal
+        ui={ui}
         title={t("Execution.6")}
         icon={<Icon name="Square" size={16} color={ui.c.danger} />}
         open={Boolean(stopTask)}
-        onOpenChange={(next) => {
-          if (!next) setStopTask(null);
-        }}
+        onClose={() => setStopTask(null)}
+        maxWidth={460}
       >
-        <Modal.Content>
-          <View style={{ gap: 12 }}>
-            <Text style={ui.s.body}>
-              {t("IssueDetail.122")} {stopTask ? (agents.find((agent) => agent.id === stopTask.agent_id)?.name ?? t("AgentDetail.23")) : ""} {t("IssueDetail.124")}
-            </Text>
-            <View style={[ui.s.row, { justifyContent: "flex-end", gap: 8 }]}>
-              <Btn ui={ui} label={t("AgentDetail.40")} onPress={() => setStopTask(null)} />
-              <Btn ui={ui} label={t("Execution.6")} tone="danger" busy={stopBusy} onPress={() => void confirmStop()} />
-            </View>
+        <View style={{ gap: 12 }}>
+          <Text style={ui.s.body}>
+            {t("IssueDetail.122")} {stopTask ? (agents.find((agent) => agent.id === stopTask.agent_id)?.name ?? t("AgentDetail.23")) : ""} {t("IssueDetail.124")}
+          </Text>
+          <View style={[ui.s.row, { justifyContent: "flex-end", gap: 8 }]}>
+            <Btn ui={ui} label={t("AgentDetail.40")} onPress={() => setStopTask(null)} />
+            <Btn ui={ui} label={t("Execution.6")} tone="danger" busy={stopBusy} onPress={() => void confirmStop()} />
           </View>
-        </Modal.Content>
-      </Modal>
+        </View>
+      </OverlayModal>
     </View>
   );
 }
 
 function PanelSection({ ui, title, children, defaultOpen = true }: { ui: Ui; title: string; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
+  const dk = ui.density === "dense" ? 2 : ui.density === "compact" ? 1 : 0;
   return (
     <View style={{ gap: 2 }}>
       <Pressable
@@ -1117,11 +1315,16 @@ function PanelSection({ ui, title, children, defaultOpen = true }: { ui: Ui; tit
         onPress={() => setOpen((value) => !value)}
         style={({ pressed }) => [
           ui.s.row,
-          { gap: 4, height: 28, paddingHorizontal: 7, borderRadius: 6 },
+          {
+            gap: dk ? 3 : 4,
+            height: dk === 2 ? 22 : dk === 1 ? 25 : 28,
+            paddingHorizontal: dk ? 5 : 7,
+            borderRadius: 6,
+          },
           pressed && ui.s.pressed,
         ]}
       >
-        <Icon name={open ? "ChevronDown" : "ChevronRight"} size={13} color={ui.c.muted} />
+        <Icon name={open ? "ChevronDown" : "ChevronRight"} size={dk ? 12 : 13} color={ui.c.muted} />
         <Text style={ui.s.sectionHead}>{title}</Text>
       </Pressable>
       {open ? <View style={{ gap: 2 }}>{children}</View> : null}
@@ -1140,6 +1343,7 @@ function PropRow({
   children: React.ReactNode;
   onPress?: () => void;
 }) {
+  const dk = ui.density === "dense" ? 2 : ui.density === "compact" ? 1 : 0;
   return (
     <Pressable
       accessibilityRole="button"
@@ -1148,21 +1352,27 @@ function PropRow({
       onPress={onPress}
       style={({ pressed }) => [
         ui.s.row,
-        { gap: 8, minHeight: 32, paddingHorizontal: 7, borderRadius: 6 },
+        {
+          gap: dk ? 6 : 8,
+          minHeight: dk === 2 ? 26 : dk === 1 ? 28 : 32,
+          paddingHorizontal: dk ? 5 : 7,
+          borderRadius: 6,
+        },
         pressed && ui.s.pressed,
       ]}
     >
-      <Text style={{ width: 48, fontSize: 13, color: ui.c.muted }}>{label}</Text>
-      <View style={[ui.s.row, { flex: 1, gap: 6, minWidth: 0 }]}>{children}</View>
+      <Text style={{ width: dk ? 42 : 48, fontSize: dk ? 12 : 13, color: ui.c.muted }}>{label}</Text>
+      <View style={[ui.s.row, { flex: 1, gap: dk ? 4 : 6, minWidth: 0 }]}>{children}</View>
     </Pressable>
   );
 }
 
 function DetailLine({ ui, label, value }: { ui: Ui; label: string; value: string }) {
+  const dk = ui.density === "dense" ? 2 : ui.density === "compact" ? 1 : 0;
   return (
-    <View style={[ui.s.row, { gap: 8 }]}>
-      <Text style={{ width: 48, fontSize: 12, color: ui.c.muted }}>{label}</Text>
-      <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: ui.c.fg }}>
+    <View style={[ui.s.row, { gap: dk ? 6 : 8 }]}>
+      <Text style={{ width: dk ? 42 : 48, fontSize: dk ? 11 : 12, color: ui.c.muted }}>{label}</Text>
+      <Text numberOfLines={1} style={{ flex: 1, fontSize: dk ? 11 : 12, color: ui.c.fg }}>
         {value}
       </Text>
     </View>
@@ -1257,6 +1467,7 @@ function ReplyBand({
   chip,
   busy,
   agents,
+  allowMentions = true,
   mentionOpen,
   onMention,
   onCloseMention,
@@ -1269,12 +1480,15 @@ function ReplyBand({
   chip?: React.ReactNode;
   busy?: boolean;
   agents: Agent[];
+  allowMentions?: boolean;
   mentionOpen: boolean;
   onMention(): void;
   onCloseMention(): void;
   onPickAgent(agent: Agent): void;
   onSend(): void;
 }) {
+  const { density } = useWorkbench();
+  const dk = density === "dense" ? 2 : density === "compact" ? 1 : 0;
   return (
     <View
       style={{
@@ -1282,9 +1496,18 @@ function ReplyBand({
         backgroundColor: ui.c.dark ? `${ui.c.fill}59` : ui.c.canvas,
       }}
     >
-      {chip ? <View style={{ paddingHorizontal: 12, paddingTop: 8 }}>{chip}</View> : null}
-      <View style={[ui.s.row, { gap: 8, paddingHorizontal: 12, paddingVertical: 7 }]}>
-        <Icon name="Bot" size={14} color={ui.c.faint} />
+      {chip ? <View style={{ paddingHorizontal: dk ? 8 : 12, paddingTop: dk ? 4 : 8 }}>{chip}</View> : null}
+      <View
+        style={[
+          ui.s.row,
+          {
+            gap: dk ? 5 : 8,
+            paddingHorizontal: dk === 2 ? 8 : dk === 1 ? 10 : 12,
+            paddingVertical: dk === 2 ? 3 : dk === 1 ? 5 : 7,
+          },
+        ]}
+      >
+        <Icon name="Bot" size={dk ? 12 : 14} color={ui.c.faint} />
         <TextInput
           value={value}
           onChangeText={onChangeText}
@@ -1294,22 +1517,26 @@ function ReplyBand({
           {...enterToSend(onSend)}
           style={{
             flex: 1,
-            minHeight: 24,
+            minHeight: dk === 2 ? 17 : dk === 1 ? 19 : 21,
+            ...(value ? {} : { height: dk === 2 ? 17 : dk === 1 ? 19 : 21 }),
             maxHeight: 120,
             color: ui.c.fg,
-            fontSize: 13,
-            lineHeight: 19,
-            paddingVertical: 2,
+            fontSize: dk ? 12.5 : 13,
+            lineHeight: dk ? 17 : 19,
+            paddingVertical: dk ? 0 : 1,
+            textAlignVertical: value ? "top" : "center",
           }}
         />
-        <IconBtn
-          ui={ui}
-          icon="AtSign"
-          label={t("IssueDetail.135")}
-          size={15}
-          color={mentionOpen ? ui.c.brand : ui.c.muted}
-          onPress={onMention}
-        />
+        {allowMentions ? (
+          <IconBtn
+            ui={ui}
+            icon="AtSign"
+            label={t("IssueDetail.135")}
+            size={15}
+            color={mentionOpen ? ui.c.brand : ui.c.muted}
+            onPress={onMention}
+          />
+        ) : null}
         <IconBtn
           ui={ui}
           icon="Send"
@@ -1320,7 +1547,7 @@ function ReplyBand({
           onPress={onSend}
         />
       </View>
-      {mentionOpen ? (
+      {allowMentions && mentionOpen ? (
         <MentionPopover ui={ui} agents={agents} onPickAgent={onPickAgent} onClose={onCloseMention} />
       ) : null}
     </View>
@@ -1334,6 +1561,7 @@ function CommentComposer({
   placeholder,
   busy,
   agents,
+  allowMentions = true,
   mentionOpen,
   onMention,
   onCloseMention,
@@ -1346,45 +1574,52 @@ function CommentComposer({
   placeholder: string;
   busy?: boolean;
   agents: Agent[];
+  allowMentions?: boolean;
   mentionOpen: boolean;
   onMention(): void;
   onCloseMention(): void;
   onPickAgent(agent: Agent): void;
   onSend(): void;
 }) {
+  const { density } = useWorkbench();
+  const dk = density === "dense" ? 2 : density === "compact" ? 1 : 0;
   return (
-    <View
-      style={{
-        position: "relative",
-        gap: 6,
-        padding: 8,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: ui.c.line,
-        backgroundColor: ui.c.card,
-        boxShadow: ui.c.shadow,
-      }}
-    >
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={ui.c.faint}
-        multiline
-        {...enterToSend(onSend)}
-        style={{
-          minHeight: 36,
-          maxHeight: 140,
-          color: ui.c.fg,
-          fontSize: 14,
-          lineHeight: 20,
-          paddingHorizontal: 4,
-          paddingVertical: 4,
-        }}
-      />
-      <View style={[ui.s.row, { gap: 2 }]}>
-        <IconBtn ui={ui} icon="AtSign" label={t("IssueDetail.135")} onPress={onMention} color={mentionOpen ? ui.c.brand : ui.c.muted} />
-        <View style={ui.s.grow} />
+    <View style={{ position: "relative" }}>
+      <View
+        style={[
+          ui.s.row,
+          {
+            flexWrap: "nowrap",
+            gap: dk ? 4 : 6,
+            paddingHorizontal: dk === 2 ? 6 : dk === 1 ? 8 : 10,
+            paddingVertical: dk === 2 ? 3 : dk === 1 ? 4 : 5,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: ui.c.line,
+            backgroundColor: ui.c.card,
+            boxShadow: ui.c.shadow,
+          },
+        ]}
+      >
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={ui.c.faint}
+          {...enterToSend(onSend)}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            color: ui.c.fg,
+            fontSize: dk ? 13 : 14,
+            lineHeight: dk ? 18 : 20,
+            paddingHorizontal: dk ? 2 : 4,
+            paddingVertical: 0,
+          }}
+        />
+        {allowMentions ? (
+          <IconBtn ui={ui} icon="AtSign" label={t("IssueDetail.135")} onPress={onMention} color={mentionOpen ? ui.c.brand : ui.c.muted} />
+        ) : null}
         <IconBtn
           ui={ui}
           icon="Send"
@@ -1394,7 +1629,7 @@ function CommentComposer({
           onPress={onSend}
         />
       </View>
-      {mentionOpen ? (
+      {allowMentions && mentionOpen ? (
         <MentionPopover ui={ui} agents={agents} onPickAgent={onPickAgent} onClose={onCloseMention} />
       ) : null}
     </View>
@@ -1420,27 +1655,48 @@ function CommentCard({
   agents: Agent[];
   members: { id: string; name: string; avatar_url?: string | null }[];
   runs: TaskRun[];
-  onOpenRun(id: string): void;
   replyToName?: string;
   busy?: boolean;
   onReply(): void;
   onResolve(): void;
   runningTask?: TaskRun | null;
-  onStopRun(task: TaskRun): void;
+  onOpenRun?: (id: string) => void;
+  onStopRun?(task: TaskRun): void;
 }) {
+  const { mcpAuthorAsAgent, hideMcpAvatar, density } = useWorkbench();
+  const dk = density === "dense" ? 2 : density === "compact" ? 1 : 0;
+  const indent = dk === 2 ? 24 : dk === 1 ? 26 : 32;
   const author = commentAuthor(item, agents, members);
+  const isMcp = item.actor_source === "mcp";
+  const showAvatar = !(isMcp && hideMcpAvatar);
+  const displayName = isMcp && mcpAuthorAsAgent ? t("PaseoPanel.112") : author.name;
   const resolved = Boolean(item.resolved_at);
   const sourceTask = item.source_task_id ? runs.find((run) => run.id === item.source_task_id) ?? null : null;
   const running = sourceTask?.status === "running";
   const liveTask = runningTask ?? (running ? sourceTask : null);
   return (
-    <View style={{ gap: 8, padding: 16, backgroundColor: resolved ? `${ui.c.success}0f` : "transparent" }}>
-      <View style={[ui.s.row, { gap: 12 }]}>
-        <Avatar ui={ui} name={author.name} url={author.url} size={20} />
-        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "500", color: ui.c.fg, flexShrink: 1 }}>
-          {author.name}
+    <View
+      style={{
+        gap: dk === 2 ? 4 : dk === 1 ? 6 : 8,
+        padding: dk === 2 ? 10 : dk === 1 ? 12 : 16,
+        backgroundColor: resolved ? `${ui.c.success}0f` : "transparent",
+      }}
+    >
+      <View style={[ui.s.row, { gap: dk === 2 ? 6 : dk === 1 ? 8 : 12 }]}>
+        {showAvatar ? <Avatar ui={ui} name={author.name} url={author.url} size={dk ? 18 : 20} /> : null}
+        <Text
+          numberOfLines={1}
+          style={{
+            fontSize: dk ? 13 : 14,
+            fontWeight: "500",
+            color: isMcp && mcpAuthorAsAgent ? ui.c.danger : ui.c.fg,
+            flexShrink: 1,
+          }}
+        >
+          {displayName}
         </Text>
         {item.author_type === "agent" ? <Tag ui={ui} label={t("AgentDetail.23")} tone="accent" /> : null}
+        {isMcp ? <Tag ui={ui} label={t("PaseoPanel.86")} tone="accent" /> : null}
         {replyToName ? (
           <Text numberOfLines={1} style={[ui.s.tiny, { flexShrink: 1 }]}>
             {t("Execution.58")} {replyToName}
@@ -1460,13 +1716,13 @@ function CommentCard({
         />
       </View>
       {item.content ? (
-        <View style={{ paddingLeft: 32 }}>
+        <View style={{ paddingLeft: indent }}>
           <MarkdownWithHtml ui={ui}>{item.content}</MarkdownWithHtml>
         </View>
       ) : liveTask ? null : (
-        <Text style={[ui.s.tiny, { paddingLeft: 32, fontStyle: "italic" }]}>{t("IssueDetail.145")}</Text>
+        <Text style={[ui.s.tiny, { paddingLeft: indent, fontStyle: "italic" }]}>{t("IssueDetail.145")}</Text>
       )}
-      {liveTask ? (
+      {liveTask && onOpenRun ? (
         <RunningResponseRow
           ui={ui}
           task={liveTask}
@@ -1475,14 +1731,14 @@ function CommentCard({
           onStop={onStopRun}
         />
       ) : null}
-      {sourceTask && !running ? (
+      {sourceTask && !running && onOpenRun ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("IssueDetail.146")}
           onPress={() => onOpenRun(sourceTask.id)}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
             ui.s.row,
-            { gap: 6, paddingLeft: 32, paddingVertical: 3, borderRadius: 6, alignSelf: "flex-start" },
+            { gap: 6, paddingLeft: indent, paddingVertical: 3, borderRadius: 6, alignSelf: "flex-start" },
             hovered && { backgroundColor: ui.c.fillHover },
             pressed && ui.s.pressed,
           ]}
@@ -1493,7 +1749,7 @@ function CommentCard({
         </Pressable>
       ) : null}
       {item.resolved_at ? (
-        <Text style={[ui.s.tiny, { paddingLeft: 32 }]}>{t("IssueDetail.148")} {fmtDateTime(item.resolved_at)}</Text>
+        <Text style={[ui.s.tiny, { paddingLeft: indent }]}>{t("IssueDetail.148")} {fmtDateTime(item.resolved_at)}</Text>
       ) : null}
     </View>
   );

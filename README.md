@@ -11,9 +11,11 @@ cloud (`https://api.multica.ai`) and any self-hosted Multica server.
   reasons / average duration), recently updated issues, project progress, inbox preview
   and agent roster in an equal-height two-column grid. A dismissible co-creation banner
   links to GitHub issues / PRs; once dismissed it stays hidden across restarts.
-- **Issues** — six-column kanban with per-column pagination and server-side column
-  totals, plus a 36px list view; search, project filter and saved views (all / mine /
-  active / done / closed).
+- **Issues** — workflow-driven kanban: columns follow the workspace default workflow
+  steps (custom statuses included and statuses outside the workflow appended; closed
+  statuses last; built-in fallback before statuses load) with per-column pagination and
+  loaded-item totals, plus a 36px list view; search, project filter and saved views
+  (all / mine / active / done / closed).
 - **Create with agent** — the New task dialog defaults to agent mode: pick an agent or
   squad, describe the work, set project / priority / due date, attach files on
   desktop/web, switch to manual, and keep the dialog open for another task.
@@ -50,12 +52,32 @@ cloud (`https://api.multica.ai`) and any self-hosted Multica server.
 - **Team / chat / automation / workflows / labels / projects** — full CRUD surfaces with
   paginated, waterfall-loaded lists.
 - **Settings** — multiple server connections (keys stay daemon-side), workspace switching,
-  members & invitations, profile, access tokens, notification preferences, internal-route
-  toggle, and the embedded API explorer (the single entry point for interface debugging).
+  a dedicated **Display** tab (density, card/comment/MCP toggles, popup detail), members &
+  invitations, profile, access tokens, notification preferences, internal-route toggle,
+  and the embedded API explorer (the single entry point for interface debugging).
 - **Touch & soft keyboard** — on iPad / iPhone (native app and touch web) the chat, issue
   reply, doc editor and settings surfaces lift their input area above the soft keyboard by the
   measured keyboard height, so the composer and the row beneath it stay visible; a
   bottom-pinned transcript stays pinned while the viewport shrinks. Desktop is unchanged.
+- **Workspace board panel** — open **Multica** as a Paseo workspace panel to see the
+  Multica board matched to that workspace's project (by project name, with a manual
+  project picker and "All workspace issues" option), without leaving the chat. Kanban
+  columns follow the workspace default workflow (statuses outside it are appended, closed
+  statuses stay last). If the chosen project is missing or ambiguous the panel asks for a
+  choice instead of silently showing all issues.
+- **Live updates & display** — issue columns/lists and the open issue refresh automatically
+  (4 s polling, keeping already loaded pages), statuses/workflows refresh every 10 s,
+  preferences every 3 s; cards show comment counts with new-comment deltas (shown next to
+  the full server count, so opening a long thread clears the delta) and optional priority
+  dots, MCP-authored comments can be signed as **Agent** with optional avatar hiding, and
+  UI density can be set to default / compact / dense and the issue card title line limit
+  is configurable (2 / 3 / 4 / 6 / 10 lines or unlimited; default 2). Every new display/routing option
+  defaults to off / default density (existing `connections.json` files get those
+  defaults). Intentional behavior changes without a switch: workflow-driven columns,
+  Paseo theme colors, live polling, drag-and-drop, comment counters, MCP badge and the
+  single-row comment composer.
+- **Theme** — colors follow the hosting Paseo theme (light/dark), with the built-in
+  palette as fallback.
 
 ## Setup
 

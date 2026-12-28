@@ -333,6 +333,8 @@ export interface Comment {
   resolved?: boolean;
   resolved_at?: string | null;
   source_task_id?: string | null;
+  actor_source?: string | null;
+  actor_source_label?: string | null;
   attachments?: { id: string; name?: string; url?: string; size?: number }[];
 }
 
@@ -452,6 +454,10 @@ const STATUS_ICON: Record<string, string> = {
   cancelled: "CircleSlash",
   closed: "CircleSlash",
 };
+
+export function statusIcon(status: IssueStatusEntry): string {
+  return STATUS_ICON[status.key] ?? STATUS_ICON[status.category] ?? "Circle";
+}
 
 export function issueStatusIcon(issue: Issue, statuses: IssueStatusEntry[]): string {
   return STATUS_ICON[issue.status] ?? STATUS_ICON[issueCategory(issue, statuses)] ?? "Circle";

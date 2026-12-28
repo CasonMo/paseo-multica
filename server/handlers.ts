@@ -11,11 +11,13 @@ import {
   connectionsSaveRpc,
   connectionsTestRpc,
   inboxBadgeRpc,
+  issueCommentCountsRpc,
   issueInsightsRpc,
   preferencesSaveRpc,
   workspaceSelectRpc,
   taskLogRpc,
 } from "../shared/contracts";
+import { parseCommentCount } from "./comment-count";
 import { normalizeBaseUrl, probeConnection, requestMultica, uploadMulticaFile } from "./multica";
 import {
   activateConnection,
@@ -90,10 +92,10 @@ export function createHandlers() {
     return connectionTestOutput.parse(result);
   };
 
-  const bootstrap = async (
+  const bootstrapRun = async (
     input: RpcInput<typeof bootstrapRpc>,
+    server: ResolvedServer,
   ): Promise<RpcOutput<typeof bootstrapRpc>> => {
-    const server = await resolveServer(input.serverId);
     const fetchedAt = new Date().toISOString();
     if (!server.token) {
       const view = await readConnections();
@@ -118,12 +120,15 @@ export function createHandlers() {
     }
     const workspaces = probe.workspaces ?? [];
     if (workspaces.length > 0) {
-      const current = workspaces.find((workspace) => workspace.id === server.workspaceId);
+      const expectedWorkspaceId = server.workspaceId;
+      const current = workspaces.find((workspace) => workspace.id === expectedWorkspaceId);
       if (current) {
-        if (current.slug !== server.workspaceSlug) await updateWorkspaceMeta(server.id, current.id, current.slug);
+        if (current.slug !== server.workspaceSlug) {
+          await updateWorkspaceMeta(server.id, current.id, current.slug, expectedWorkspaceId);
+        }
       } else {
         const first = workspaces[0];
-        await updateWorkspaceMeta(server.id, first.id, first.slug);
+        await updateWorkspaceMeta(server.id, first.id, first.slug, expectedWorkspaceId);
       }
     }
     const view = await readConnections();
@@ -136,12 +141,41 @@ export function createHandlers() {
     };
   };
 
+  const bootstrapInflight = new Map<string, Promise<RpcOutput<typeof bootstrapRpc>>>();
+  const bootstrap = async (
+    input: RpcInput<typeof bootstrapRpc>,
+  ): Promise<RpcOutput<typeof bootstrapRpc>> => {
+    // Resolve the actual server once and reuse it for both the coalescing key
+    // and the bootstrap run, so an active-server switch cannot cross scopes.
+    // Resolve once; a resolution error propagates as-is (no second lookup under
+    // a different active connection and no fallback-key coalescing).
+    const resolved = await resolveServer(input.serverId);
+    const key = `${resolved.id}:${resolved.workspaceId ?? ""}`;
+    const existing = bootstrapInflight.get(key);
+    if (existing) return existing;
+    const task = bootstrapRun(input, resolved);
+    bootstrapInflight.set(key, task);
+    const cleanup = () => bootstrapInflight.delete(key);
+    void task.then(cleanup, cleanup);
+    return task;
+  };
+
+  const requestInflight = new Map<string, Promise<RpcOutput<typeof apiRequestRpc>>>();
   const request = async (
     input: RpcInput<typeof apiRequestRpc>,
   ): Promise<RpcOutput<typeof apiRequestRpc>> => {
     const server = await resolveServer(input.serverId);
     const workspaceId = input.workspaceId === undefined ? server.workspaceId : input.workspaceId;
-    return requestMultica({
+    const method = input.method.toUpperCase();
+    const key =
+      method === "GET"
+        ? `${server.id}:${workspaceId ?? ""}:${input.path}:${JSON.stringify(input.query ?? {})}`
+        : "";
+    if (key) {
+      const existing = requestInflight.get(key);
+      if (existing) return existing;
+    }
+    const task = requestMultica({
       server,
       method: input.method,
       path: input.path,
@@ -150,6 +184,12 @@ export function createHandlers() {
       workspaceId,
       allowInternal: server.allowInternal,
     });
+    if (key) {
+      requestInflight.set(key, task);
+      const cleanup = () => requestInflight.delete(key);
+      void task.then(cleanup, cleanup);
+    }
+    return task;
   };
 
   const uploadAttachment = async (
@@ -212,63 +252,104 @@ export function createHandlers() {
     input: RpcInput<typeof connectionsActivateRpc>,
   ): Promise<RpcOutput<typeof connectionsActivateRpc>> => activateConnection(input.id);
 
-  const listHandler = async (
+  let listInflight: Promise<RpcOutput<typeof connectionsListRpc>> | null = null;
+  const listHandler = (
     _input: RpcInput<typeof connectionsListRpc>,
-  ): Promise<RpcOutput<typeof connectionsListRpc>> => list();
+  ): Promise<RpcOutput<typeof connectionsListRpc>> => {
+    if (listInflight) return listInflight;
+    const task = list().finally(() => {
+      if (listInflight === task) listInflight = null;
+    });
+    listInflight = task;
+    return task;
+  };
 
   const issueInsights = async (
     input: RpcInput<typeof issueInsightsRpc>,
   ): Promise<RpcOutput<typeof issueInsightsRpc>> => {
-    const server = await resolveServer();
-    const call = async (path: string) => {
-      const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000));
-      const fetch = requestMultica({ server, method: "GET", path, workspaceId: server.workspaceId, allowInternal: server.allowInternal, timeoutMs: 12000 }).then((r) => (r.ok ? r.data : null));
-      return Promise.race([fetch, timeout]);
+    const server = await resolveServer(input.serverId);
+    const workspaceId = input.workspaceId === undefined ? server.workspaceId : input.workspaceId;
+    type Part = { ok: boolean; data: unknown };
+    const call = async (path: string): Promise<Part> => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const timeout = new Promise<Part>((resolve) => {
+        timer = setTimeout(() => resolve({ ok: false, data: null }), 12000);
+      });
+      const fetch = requestMultica({ server, method: "GET", path, workspaceId, allowInternal: server.allowInternal, timeoutMs: 12000 })
+        .then((r): Part => (r.ok ? { ok: true, data: r.data } : { ok: false, data: null }))
+        .catch((): Part => ({ ok: false, data: null }));
+      try {
+        return await Promise.race([fetch, timeout]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     };
-    const [runsRaw, usageRaw, timelineRaw, commentsRaw] = await Promise.all([
+    const [runsPart, usagePart, timelinePart, commentsPart] = await Promise.all([
       call(`/api/issues/${input.issueId}/task-runs?limit=200`),
       call(`/api/issues/${input.issueId}/usage`),
       call(`/api/issues/${input.issueId}/timeline?limit=200`),
       call(`/api/issues/${input.issueId}/comments?limit=200`),
     ]);
-    const asArr = (v: unknown): Record<string, unknown>[] => {
-      if (Array.isArray(v)) return v as Record<string, unknown>[];
+    const extractRows = (v: unknown, keys: string[]): { ok: boolean; rows: Record<string, unknown>[] } => {
+      if (Array.isArray(v)) {
+        return { ok: v.every((row) => !!row && typeof row === "object" && !Array.isArray(row)), rows: v as Record<string, unknown>[] };
+      }
       if (v && typeof v === "object") {
-        for (const key of ["tasks", "runs", "timeline", "entries", "items", "comments"]) {
+        for (const key of keys) {
           const inner = (v as Record<string, unknown>)[key];
-          if (Array.isArray(inner)) return inner as Record<string, unknown>[];
+          if (Array.isArray(inner)) {
+            return { ok: inner.every((row) => !!row && typeof row === "object" && !Array.isArray(row)), rows: inner as Record<string, unknown>[] };
+          }
         }
       }
-      return [];
+      return { ok: false, rows: [] };
     };
+    const runsData = extractRows(runsPart.data, ["tasks", "runs"]);
+    const timelineData = extractRows(timelinePart.data, ["timeline", "entries", "items"]);
+    const commentsData = extractRows(commentsPart.data, ["comments", "items"]);
+    const usageOk =
+      usagePart.ok &&
+      !!usagePart.data &&
+      typeof usagePart.data === "object" &&
+      !Array.isArray(usagePart.data);
     const clip = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : v);
-    const runs = asArr(runsRaw).map((r) => ({ ...r, result: r.result && typeof r.result === "object" ? { ...r.result, output: clip((r.result as Record<string, unknown>).output, 300) } : r.result }));
-    const timeline = asArr(timelineRaw).map((e) => ({ ...e, details: e.details && typeof e.details === "object" ? { ...e.details, handoff_note: clip((e.details as Record<string, unknown>).handoff_note, 400) } : e.details }));
+    const runs = runsData.rows.map((r) => ({ ...r, result: r.result && typeof r.result === "object" ? { ...r.result, output: clip((r.result as Record<string, unknown>).output, 300) } : r.result }));
+    const timeline = timelineData.rows.map((e) => ({ ...e, details: e.details && typeof e.details === "object" ? { ...e.details, handoff_note: clip((e.details as Record<string, unknown>).handoff_note, 400) } : e.details }));
     let commentBudget = COMMENTS_CONTENT_BUDGET;
-    const comments = asArr(commentsRaw).map((c) => {
+    const comments = commentsData.rows.map((c) => {
       if (typeof c.content !== "string") return { ...c };
       const content = c.content.slice(0, Math.min(COMMENT_CONTENT_LIMIT, commentBudget));
       commentBudget -= content.length;
       return { ...c, content };
     });
+    const failed = {
+      runs: !runsPart.ok || !runsData.ok,
+      usage: !usagePart.ok || !usageOk,
+      timeline: !timelinePart.ok || !timelineData.ok,
+      comments: !commentsPart.ok || !commentsData.ok,
+    };
+    const failedAny = failed.runs || failed.usage || failed.timeline || failed.comments;
     return {
       runs,
-      usage: usageRaw && typeof usageRaw === "object" && !Array.isArray(usageRaw) ? (usageRaw as Record<string, unknown>) : {},
+      usage: usageOk ? (usagePart.data as Record<string, unknown>) : {},
       timeline,
       comments,
-      error: null,
+      failed,
+      error: failedAny ? "err.insights_partial" : null,
     };
   };
 
   const taskLog = async (
     input: RpcInput<typeof taskLogRpc>,
   ): Promise<RpcOutput<typeof taskLogRpc>> => {
+    const server = await resolveServer(input.serverId);
+    const workspaceId = input.workspaceId === undefined ? server.workspaceId : input.workspaceId;
+    const inflightKey = `${server.id}:${workspaceId ?? ""}:${input.taskId}`;
     // 运行中 messages 可能长轮询：同 task 的并发请求合并为一次上游 fetch，避免占满连接池
-    const existing = logInflight.get(input.taskId);
+    const existing = logInflight.get(inflightKey);
     if (existing) return existing;
     const promise = (async (): Promise<RpcOutput<typeof taskLogRpc>> => {
-      const server = await resolveServer();
-      const result = await requestMultica({ server, method: "GET", path: `/api/tasks/${input.taskId}/messages`, workspaceId: server.workspaceId, allowInternal: server.allowInternal });
+      const result = await requestMultica({ server, method: "GET", path: `/api/tasks/${input.taskId}/messages`, workspaceId, allowInternal: server.allowInternal });
       const data = result.ok ? result.data : null;
       const raw = Array.isArray(data) ? data : data && typeof data === "object" && Array.isArray((data as Record<string, unknown>).messages) ? (data as Record<string, unknown>).messages : [];
       const clip = (v: unknown, n: number) => (typeof v === "string" ? v.slice(0, n) : undefined);
@@ -292,10 +373,138 @@ export function createHandlers() {
       });
       return { messages: messages as Record<string, unknown>[], error: result.ok ? null : result.error ?? "err.steps_read" };
     })();
-    logInflight.set(input.taskId, promise);
-    const clear = () => logInflight.delete(input.taskId);
+    logInflight.set(inflightKey, promise);
+    const clear = () => logInflight.delete(inflightKey);
     promise.then(clear, clear);
     return promise;
+  };
+
+  // Client polls every 4s; keep TTL slightly above that so repeated polls (and
+  // multiple panels) reuse cached counts without staleness. Keys include the
+  // server/workspace because the same issue id never mixes across workspaces.
+  const commentCountCache = new Map<string, { count: number; at: number }>();
+  const commentCountRetryAt = new Map<string, number>();
+  const commentCountInflight = new Map<string, Promise<number | null>>();
+  const COMMENT_COUNT_TTL_MS = 5_000;
+  const COMMENT_COUNT_RETRY_MS = 15_000;
+  const COMMENT_COUNT_CACHE_MAX = 4_000;
+  const COMMENT_COUNT_LIMIT = 2_000;
+  const cacheKey = (serverId: string, workspaceId: string | null | undefined, issueId: string) =>
+    `${serverId}:${workspaceId ?? ""}:${issueId}`;
+  // One global outbound cap for comment-count fetches across all RPC calls.
+  let commentFetchActive = 0;
+  const commentFetchWaiters: Array<() => void> = [];
+  const acquireCommentFetch = (): Promise<boolean> => {
+    if (commentFetchActive < 4) {
+      commentFetchActive++;
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => {
+      commentFetchWaiters.push(() => {
+        commentFetchActive++;
+        resolve(true);
+      });
+    });
+  };
+  const markCommentRetry = (key: string) => {
+    commentCountRetryAt.delete(key);
+    commentCountRetryAt.set(key, Date.now() + COMMENT_COUNT_RETRY_MS);
+    while (commentCountRetryAt.size > COMMENT_COUNT_CACHE_MAX) {
+      const oldest = commentCountRetryAt.keys().next().value;
+      if (oldest === undefined) break;
+      commentCountRetryAt.delete(oldest);
+    }
+  };
+  const releaseCommentFetch = () => {
+    commentFetchActive--;
+    commentFetchWaiters.shift()?.();
+  };
+  const commentCounts = async (
+    input: RpcInput<typeof issueCommentCountsRpc>,
+  ): Promise<RpcOutput<typeof issueCommentCountsRpc>> => {
+    const server = await resolveServer(input.serverId);
+    const workspaceId = input.workspaceId === undefined ? server.workspaceId : input.workspaceId;
+    const counts: Record<string, number> = {};
+    const missing: string[] = [];
+    const seenIds = new Set<string>();
+    const now = Date.now();
+    for (const id of input.issueIds) {
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      const key = cacheKey(server.id, workspaceId, id);
+      const cached = commentCountCache.get(key);
+      if (cached && now - cached.at < COMMENT_COUNT_TTL_MS) {
+        // Touch for LRU-ish eviction order.
+        commentCountCache.delete(key);
+        commentCountCache.set(key, cached);
+        counts[id] = cached.count;
+      } else if ((commentCountRetryAt.get(key) ?? 0) > now) {
+        if (cached) counts[id] = cached.count;
+      } else {
+        missing.push(id);
+      }
+    }
+    const fetchOne = (id: string, key: string): Promise<number | null> => {
+      const existing = commentCountInflight.get(key);
+      if (existing) return existing;
+      const task = (async (): Promise<number | null> => {
+        await acquireCommentFetch();
+        try {
+          const result = await requestMultica({
+            server,
+            method: "GET",
+            path: `/api/issues/${id}/comments`,
+            query: { limit: COMMENT_COUNT_LIMIT, summary: true },
+            workspaceId,
+            allowInternal: server.allowInternal,
+            timeoutMs: 8000,
+          });
+          if (!result.ok) {
+            markCommentRetry(key);
+            return null;
+          }
+          const count = parseCommentCount(result.data);
+          if (count === null) {
+            markCommentRetry(key);
+            return null;
+          }
+          commentCountRetryAt.delete(key);
+          return count;
+        } catch {
+          markCommentRetry(key);
+          return null;
+        } finally {
+          releaseCommentFetch();
+        }
+      })();
+      commentCountInflight.set(key, task);
+      void task.finally(() => {
+        if (commentCountInflight.get(key) === task) commentCountInflight.delete(key);
+      });
+      return task;
+    };
+    await Promise.all(
+      missing.map(async (id) => {
+        const key = cacheKey(server.id, workspaceId, id);
+        const previous = commentCountCache.get(key);
+        const count = await fetchOne(id, key);
+        if (count === null) {
+          // Do not cache transient failures as zero; keep the last known count
+          // if we have one so cards don't flicker between counts.
+          if (previous) counts[id] = previous.count;
+          return;
+        }
+        counts[id] = count;
+        commentCountCache.delete(key);
+        commentCountCache.set(key, { count, at: Date.now() });
+        if (commentCountCache.size > COMMENT_COUNT_CACHE_MAX) {
+          const oldest = commentCountCache.keys().next().value;
+          if (oldest !== undefined) commentCountCache.delete(oldest);
+        }
+
+      }),
+    );
+    return { counts };
   };
 
   return {
@@ -311,6 +520,7 @@ export function createHandlers() {
     preferences,
     inboxBadge,
     issueInsights,
+    issueCommentCounts: commentCounts,
     taskLog,
   };
 }

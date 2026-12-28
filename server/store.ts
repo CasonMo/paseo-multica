@@ -2,7 +2,7 @@ import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
-import type { ConnectionsView, SaveConnectionInput, ServerView } from "../shared/contracts";
+import type { ConnectionsView, SaveConnectionInput, ServerView, UiDensity } from "../shared/contracts";
 import { OFFICIAL_BASE_URL } from "../shared/contracts";
 import { normalizeBaseUrl } from "./multica";
 
@@ -22,6 +22,15 @@ interface StoredState {
   activeServerId: string | null;
   allowInternal: boolean;
   coCreateDismissed: boolean;
+  hideUnassigned: boolean;
+  hideCardProject: boolean;
+  hideNewButton: boolean;
+  issuePopup: boolean;
+  priorityDots: boolean;
+  mcpAuthorAsAgent: boolean;
+  hideMcpAvatar: boolean;
+  uiDensity: UiDensity;
+  titleLines: number;
   servers: StoredServer[];
 }
 
@@ -61,7 +70,7 @@ function seedState(): StoredState {
     createdAt: now,
     updatedAt: now,
   };
-  return { version: 1, activeServerId: server.id, allowInternal: false, coCreateDismissed: false, servers: [server] };
+  return { version: 1, activeServerId: server.id, allowInternal: false, coCreateDismissed: false, hideUnassigned: false, hideCardProject: false, hideNewButton: false, issuePopup: false, priorityDots: false, mcpAuthorAsAgent: false, hideMcpAvatar: false, uiDensity: "default", titleLines: 2, servers: [server] };
 }
 
 function coerceState(raw: unknown): StoredState {
@@ -87,7 +96,26 @@ function coerceState(raw: unknown): StoredState {
     typeof input.activeServerId === "string" && servers.some((server) => server.id === input.activeServerId)
       ? input.activeServerId
       : servers[0].id;
-  return { version: 1, activeServerId, allowInternal: input.allowInternal === true, coCreateDismissed: input.coCreateDismissed === true, servers };
+  return {
+    version: 1,
+    activeServerId,
+    allowInternal: input.allowInternal === true,
+    coCreateDismissed: input.coCreateDismissed === true,
+    hideUnassigned: input.hideUnassigned === true,
+    hideCardProject: input.hideCardProject === true,
+    hideNewButton: input.hideNewButton === true,
+    issuePopup: input.issuePopup === true,
+    priorityDots: input.priorityDots === true,
+    mcpAuthorAsAgent: input.mcpAuthorAsAgent === true,
+    hideMcpAvatar: input.hideMcpAvatar === true,
+    uiDensity:
+      input.uiDensity === "compact" || input.uiDensity === "dense" ? input.uiDensity : "default",
+    titleLines:
+      typeof input.titleLines === "number" && Number.isInteger(input.titleLines) && input.titleLines >= 0 && input.titleLines <= 20
+        ? input.titleLines
+        : 2,
+    servers,
+  };
 }
 
 async function load(): Promise<StoredState> {
@@ -110,11 +138,17 @@ async function persist(state: StoredState) {
   cached = state;
 }
 
+function cloneState(state: StoredState): StoredState {
+  return { ...state, servers: state.servers.map((server) => ({ ...server })) };
+}
+
 function mutate<T>(fn: (state: StoredState) => T | Promise<T>): Promise<T> {
   const task = writing.then(async () => {
-    const state = await load();
-    const result = await fn(state);
-    await persist(state);
+    const current = await load();
+    // Mutate a copy so a failed write never leaks unsaved state through `cached`.
+    const draft = cloneState(current);
+    const result = await fn(draft);
+    await persist(draft);
     return result;
   });
   writing = task.catch(() => undefined);
@@ -141,6 +175,15 @@ function view(state: StoredState): ConnectionsView {
     servers: state.servers.map(toView),
     allowInternal: state.allowInternal,
     coCreateDismissed: state.coCreateDismissed,
+    hideUnassigned: state.hideUnassigned,
+    hideCardProject: state.hideCardProject,
+    hideNewButton: state.hideNewButton,
+    issuePopup: state.issuePopup,
+    priorityDots: state.priorityDots,
+    mcpAuthorAsAgent: state.mcpAuthorAsAgent,
+    hideMcpAvatar: state.hideMcpAvatar,
+    uiDensity: state.uiDensity,
+    titleLines: state.titleLines ?? 2,
     storePath: storeFile,
   };
 }
@@ -161,10 +204,11 @@ export interface ResolvedServer {
 
 export async function resolveServer(serverId?: string): Promise<ResolvedServer> {
   const state = await load();
-  const target =
-    (serverId ? state.servers.find((server) => server.id === serverId) : undefined) ??
-    state.servers.find((server) => server.id === state.activeServerId) ??
-    state.servers[0];
+  // An explicitly requested connection must never fall back to another server
+  // (e.g. the active one after the requested connection was deleted elsewhere).
+  const target = serverId
+    ? state.servers.find((server) => server.id === serverId)
+    : state.servers.find((server) => server.id === state.activeServerId) ?? state.servers[0];
   if (!target) throw new Error("err.no_server");
   return {
     id: target.id,
@@ -237,20 +281,52 @@ export async function selectWorkspace(serverId: string, workspaceId: string | nu
   });
 }
 
-export async function updateWorkspaceMeta(serverId: string, workspaceId: string, slug: string): Promise<void> {
+export async function updateWorkspaceMeta(
+  serverId: string,
+  workspaceId: string,
+  slug: string,
+  expectedWorkspaceId?: string | null,
+): Promise<void> {
   await mutate((state) => {
     const server = state.servers.find((item) => item.id === serverId);
-    if (server) {
-      server.workspaceId = workspaceId;
-      server.workspaceSlug = slug;
-    }
+    if (!server) return;
+    // Bootstrap probes are background reads: do not overwrite a newer explicit
+    // workspace selection made while the probe was in flight.
+    if (expectedWorkspaceId !== undefined && server.workspaceId !== expectedWorkspaceId) return;
+    server.workspaceId = workspaceId;
+    server.workspaceSlug = slug;
   });
 }
 
-export async function savePreferences(input: { allowInternal?: boolean; coCreateDismissed?: boolean }): Promise<ConnectionsView> {
+export async function savePreferences(input: {
+  allowInternal?: boolean;
+  coCreateDismissed?: boolean;
+  hideUnassigned?: boolean;
+  hideCardProject?: boolean;
+  hideNewButton?: boolean;
+  issuePopup?: boolean;
+  priorityDots?: boolean;
+  mcpAuthorAsAgent?: boolean;
+  hideMcpAvatar?: boolean;
+  uiDensity?: UiDensity;
+  titleLines?: number;
+}): Promise<ConnectionsView> {
   return mutate((state) => {
     if (typeof input.allowInternal === "boolean") state.allowInternal = input.allowInternal;
     if (typeof input.coCreateDismissed === "boolean") state.coCreateDismissed = input.coCreateDismissed;
+    if (typeof input.hideUnassigned === "boolean") state.hideUnassigned = input.hideUnassigned;
+    if (typeof input.hideCardProject === "boolean") state.hideCardProject = input.hideCardProject;
+    if (typeof input.hideNewButton === "boolean") state.hideNewButton = input.hideNewButton;
+    if (typeof input.issuePopup === "boolean") state.issuePopup = input.issuePopup;
+    if (typeof input.priorityDots === "boolean") state.priorityDots = input.priorityDots;
+    if (typeof input.mcpAuthorAsAgent === "boolean") state.mcpAuthorAsAgent = input.mcpAuthorAsAgent;
+    if (typeof input.hideMcpAvatar === "boolean") state.hideMcpAvatar = input.hideMcpAvatar;
+    if (input.uiDensity === "default" || input.uiDensity === "compact" || input.uiDensity === "dense") {
+      state.uiDensity = input.uiDensity;
+    }
+    if (typeof input.titleLines === "number" && Number.isInteger(input.titleLines) && input.titleLines >= 0 && input.titleLines <= 20) {
+      state.titleLines = input.titleLines;
+    }
     return view(state);
   });
 }

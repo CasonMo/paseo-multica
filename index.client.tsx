@@ -15,6 +15,7 @@ import { WorkbenchProvider, type PageKey } from "./client/workbench/context";
 import { useInboxBadgeVersion } from "./client/workbench/badge";
 import { Shell } from "./client/workbench/Shell";
 import { SettingsPage } from "./client/workbench/pages/Settings";
+import { MulticaBoardPanel } from "./client/workbench/WorkspaceBoardPanel";
 import { inboxBadgeRpc } from "./shared/contracts";
 
 const SCREEN_ID = "multica";
@@ -261,6 +262,32 @@ export default function contribute(client: PluginClientContext) {
       context: "global",
       onSelect({ openSettings }) {
         openSettings(SETTINGS_ID);
+      },
+    }),
+    client.addWorkspacePanel({
+      id: "multica-board",
+      title: "Multica",
+      icon: { svg: MULTICA_LOGO_SVG },
+      locations: ["workspace", "explorer"],
+      Component: MulticaBoardPanel,
+    }),
+    client.addCommandCenterItem({
+      id: "multica-board-panel",
+      title: messages.message("index.client.25"),
+      icon: { svg: MULTICA_LOGO_SVG },
+      keywords: ["multica", "board", "issues", "kanban", "доска", "задачи"],
+      context: "workspace",
+      onSelect({ openPanel }) {
+        openPanel("multica-board");
+      },
+    }),
+    client.addSlashCommand({
+      name: "multica-board",
+      description: messages.message("index.client.26"),
+      argumentHint: "",
+      context: "workspace",
+      onSubmit({ openPanel }) {
+        openPanel("multica-board");
       },
     }),
   ];

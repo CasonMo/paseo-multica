@@ -9,6 +9,7 @@ import {
   connectionsSaveRpc,
   connectionsTestRpc,
   inboxBadgeRpc,
+  issueCommentCountsRpc,
   issueInsightsRpc,
   preferencesSaveRpc,
   taskLogRpc,
@@ -31,6 +32,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(attachmentUploadRpc, handlers.uploadAttachment);
   server.handle(inboxBadgeRpc, handlers.inboxBadge);
   server.handle(issueInsightsRpc, handlers.issueInsights);
+  server.handle(issueCommentCountsRpc, handlers.issueCommentCounts);
   server.handle(taskLogRpc, handlers.taskLog);
 
   console.log(`[multica] server ready, connections: ${connectionsStorePath()}`);

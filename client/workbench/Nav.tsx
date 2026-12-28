@@ -25,8 +25,9 @@ const RAIL: { key: PageKey; label: string; icon: string }[] = [
 
 export function RailNav({ onWorkspacePicker }: { onWorkspacePicker(): void }) {
   const ctx = useWorkbench();
-  const { theme, compact, navCollapsed, toggleNav, page, navigate, server, user, workspaces, workspaceId } = ctx;
+  const { theme, compact, navCollapsed, toggleNav, page, navigate, server, user, workspaces, workspaceId, hideNewButton, density } = ctx;
   const ui = useUi(theme, compact);
+  const dk = density === "dense" ? 2 : density === "compact" ? 1 : 0;
   const [busy, setBusy] = useState(false);
   const active = page === "issue" ? "issues" : page;
   const workspace = workspaces.find((item) => item.id === workspaceId);
@@ -47,7 +48,7 @@ export function RailNav({ onWorkspacePicker }: { onWorkspacePicker(): void }) {
   ) => {
     const selected = options?.selected === true;
     const plain = options?.plain === true || navCollapsed;
-    const box = navCollapsed ? 32 : compact ? 36 : 40;
+    const box = navCollapsed ? 32 : dk === 2 ? 32 : dk === 1 ? 34 : compact ? 36 : 40;
     return (
       <Pressable
         accessibilityRole="button"
@@ -72,14 +73,14 @@ export function RailNav({ onWorkspacePicker }: { onWorkspacePicker(): void }) {
         {options?.busy ? (
           <ActivityIndicator size="small" color={ui.c.muted} />
         ) : (
-          <Icon name={icon} size={compact ? 15 : 16} color={selected ? ui.c.fg : ui.c.muted} />
+          <Icon name={icon} size={dk ? 13 : compact ? 15 : 16} color={selected ? ui.c.fg : ui.c.muted} />
         )}
         {plain ? null : (
           <Text
             numberOfLines={1}
             style={{
-              fontSize: compact ? 9 : 10,
-              lineHeight: compact ? 11 : 12,
+              fontSize: dk === 2 ? 8 : dk === 1 ? 9 : compact ? 9 : 10,
+              lineHeight: dk === 2 ? 10 : dk === 1 ? 11 : compact ? 11 : 12,
               color: selected ? ui.c.fg : ui.c.muted,
               fontWeight: selected ? "500" : "400",
             }}
@@ -94,7 +95,7 @@ export function RailNav({ onWorkspacePicker }: { onWorkspacePicker(): void }) {
   return (
     <View
       style={{
-        width: navCollapsed ? 40 : compact ? 44 : 48,
+        width: navCollapsed ? 40 : dk === 2 ? 38 : dk === 1 ? 42 : compact ? 44 : 48,
         backgroundColor: ui.c.shell,
         paddingTop: 12,
         paddingBottom: 8,
@@ -124,7 +125,9 @@ export function RailNav({ onWorkspacePicker }: { onWorkspacePicker(): void }) {
         </Text>
       </Pressable>
 
-      {cell("create", "SquarePen", t("Nav.10"), () => navigate("issues", { create: "1" }), { plain: true })}
+      {hideNewButton
+        ? null
+        : cell("create", "SquarePen", t("Nav.10"), () => navigate("issues", { create: "1" }), { plain: true })}
       {cell("search", "Search", t("Nav.11"), () => navigate("issues", { focus: "search" }), { plain: true })}
 
       <View style={{ height: 1, width: 24, backgroundColor: ui.c.line, marginVertical: 6 }} />
@@ -177,10 +180,11 @@ export function RailNav({ onWorkspacePicker }: { onWorkspacePicker(): void }) {
 const SIDEBAR_PAGES: PageKey[] = ["issues", "issue", "docs", "team", "autopilot", "settings"];
 
 export function SectionSidebar() {
-  const { compact, stacked, narrow, navCollapsed, page } = useWorkbench();
+  const { compact, stacked, narrow, navCollapsed, page, density } = useWorkbench();
   if (compact || stacked || navCollapsed || !SIDEBAR_PAGES.includes(page)) return null;
+  const dk = density === "dense" ? 2 : density === "compact" ? 1 : 0;
   return (
-    <View style={{ width: narrow ? 196 : 224 }}>
+    <View style={{ width: dk === 2 ? (narrow ? 176 : 196) : dk === 1 ? (narrow ? 186 : 208) : narrow ? 196 : 224 }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 10, paddingBottom: 24 }}>
         {page === "issues" || page === "issue" ? (
           <WorkNav />
@@ -354,7 +358,10 @@ function WorkNav() {
     },
     `${key}:myagents`,
   );
-  const mineIds = useMemo(() => (user?.id ? [user.id, ...(myAgents.data ?? [])] : null), [user?.id, myAgents.data]);
+  const mineIds = useMemo(
+    () => (user?.id ? [user.id, ...(myAgents.data ?? [])] : null),
+    [user?.id, myAgents.data],
+  );
   const mineFilter = useCallback(
     (issue: Issue) => Boolean(mineIds && issue.assignee_id && mineIds.includes(issue.assignee_id)),
     [mineIds],
@@ -527,6 +534,7 @@ function SettingsNav() {
   const links = [
     { label: t("Nav.46"), icon: "Plug", tab: "connection" },
     { label: t("Nav.47"), icon: "Layers", tab: "workspace" },
+    { label: t("PaseoPanel.20"), icon: "SlidersHorizontal", tab: "display" },
     { label: t("Nav.48"), icon: "Terminal", tab: "api" },
     { label: t("Nav.16"), icon: "CircleUser", tab: "account" },
   ];

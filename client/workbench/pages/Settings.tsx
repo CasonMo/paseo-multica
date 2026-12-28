@@ -24,11 +24,14 @@ import { AccountSettings, WorkspaceMembersSettings } from "../SettingsSections";
 import { ApiExplorerPage } from "./ApiExplorer";
 import { openExternalUrl } from "@getpaseo/plugin/client";
 
-export function SettingsPage({ initialTab }: { initialTab?: "connection" | "workspace" | "account" | "api" }) {
+type SettingsTab = "connection" | "workspace" | "display" | "api" | "account";
+
+export function SettingsPage({ initialTab }: { initialTab?: SettingsTab }) {
   const ctx = useWorkbench();
-  const { theme, compact, connections, server, servers, user, workspaces, workspaceId, toast, locale } = ctx;
+  const { theme, compact, connections, server, servers, user, workspaces, workspaceId, toast, locale, density } = ctx;
   const override = useLocaleOverride();
   const ui = useUi(theme, compact);
+  const dk = density === "dense" ? 2 : density === "compact" ? 1 : 0;
   const rootRef = useRef<ComponentRef<typeof View>>(null);
   const keyboardInset = useKeyboardInset(rootRef);
   const saveRpc = useRpc(connectionsSaveRpc);
@@ -37,11 +40,20 @@ export function SettingsPage({ initialTab }: { initialTab?: "connection" | "work
   const testRpc = useRpc(connectionsTestRpc);
   const prefRpc = useRpc(preferencesSaveRpc);
 
-  const [tab, setTab] = useState<"connection" | "workspace" | "account" | "api">(initialTab ?? "connection");
+  const [tab, setTab] = useState<SettingsTab>(initialTab ?? "connection");
   const [editing, setEditing] = useState<ServerView | "new" | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<ServerView | null>(null);
   const [allowInternalBusy, setAllowInternalBusy] = useState(false);
+  const [hideUnassignedBusy, setHideUnassignedBusy] = useState(false);
+  const [hideCardProjectBusy, setHideCardProjectBusy] = useState(false);
+  const [hideNewButtonBusy, setHideNewButtonBusy] = useState(false);
+  const [issuePopupBusy, setIssuePopupBusy] = useState(false);
+  const [priorityDotsBusy, setPriorityDotsBusy] = useState(false);
+  const [changeDensityBusy, setChangeDensityBusy] = useState(false);
+  const [changeTitleLinesBusy, setChangeTitleLinesBusy] = useState(false);
+  const [mcpAuthorBusy, setMcpAuthorBusy] = useState(false);
+  const [mcpAvatarBusy, setMcpAvatarBusy] = useState(false);
 
   const afterChange = async (message?: string) => {
     await ctx.reloadBootstrap();
@@ -89,12 +101,152 @@ export function SettingsPage({ initialTab }: { initialTab?: "connection" | "work
     }
   };
 
+  const toggleHideUnassigned = async () => {
+    if (!connections || hideUnassignedBusy) return;
+    setHideUnassignedBusy(true);
+    try {
+      const next = !connections.hideUnassigned;
+      await prefRpc({ hideUnassigned: next });
+      await ctx.reloadConnections();
+      toast.show(next ? t("PaseoPanel.23") : t("PaseoPanel.24"), { variant: "success" });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setHideUnassignedBusy(false);
+    }
+  };
+
+  const toggleHideCardProject = async () => {
+    if (!connections || hideCardProjectBusy) return;
+    setHideCardProjectBusy(true);
+    try {
+      const next = !connections.hideCardProject;
+      await prefRpc({ hideCardProject: next });
+      await ctx.reloadConnections();
+      toast.show(next ? t("PaseoPanel.27") : t("PaseoPanel.28"), { variant: "success" });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setHideCardProjectBusy(false);
+    }
+  };
+
+  const toggleHideNewButton = async () => {
+    if (!connections || hideNewButtonBusy) return;
+    setHideNewButtonBusy(true);
+    try {
+      const next = !connections.hideNewButton;
+      await prefRpc({ hideNewButton: next });
+      await ctx.reloadConnections();
+      toast.show(next ? t("PaseoPanel.31") : t("PaseoPanel.32"), { variant: "success" });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setHideNewButtonBusy(false);
+    }
+  };
+
+  const toggleIssuePopup = async () => {
+    if (!connections || issuePopupBusy) return;
+    setIssuePopupBusy(true);
+    try {
+      const next = !connections.issuePopup;
+      await prefRpc({ issuePopup: next });
+      await ctx.reloadConnections();
+      toast.show(next ? t("PaseoPanel.72") : t("PaseoPanel.73"), { variant: "success" });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setIssuePopupBusy(false);
+    }
+  };
+
+  const changeDensity = async (next: string) => {
+    if (!connections || changeDensityBusy) return;
+    if (next !== "default" && next !== "compact" && next !== "dense") return;
+    setChangeDensityBusy(true);
+    try {
+      await prefRpc({ uiDensity: next });
+      await ctx.reloadConnections();
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setChangeDensityBusy(false);
+    }
+  };
+
+  const changeTitleLines = async (next: string) => {
+    if (!connections || changeTitleLinesBusy) return;
+    const value = Number(next);
+    if (!Number.isInteger(value) || value < 0 || value > 20) return;
+    setChangeTitleLinesBusy(true);
+    try {
+      await prefRpc({ titleLines: value });
+      await ctx.reloadConnections();
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setChangeTitleLinesBusy(false);
+    }
+  };
+
+  const togglePriorityDots = async () => {
+    if (!connections || priorityDotsBusy) return;
+    setPriorityDotsBusy(true);
+    try {
+      const next = !connections.priorityDots;
+      await prefRpc({ priorityDots: next });
+      await ctx.reloadConnections();
+      toast.show(next ? t("PaseoPanel.76") : t("PaseoPanel.77"), { variant: "success" });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setPriorityDotsBusy(false);
+    }
+  };
+
+  const toggleMcpAuthor = async () => {
+    if (!connections || mcpAuthorBusy) return;
+    setMcpAuthorBusy(true);
+    try {
+      const next = !connections.mcpAuthorAsAgent;
+      await prefRpc({ mcpAuthorAsAgent: next });
+      await ctx.reloadConnections();
+      toast.show(next ? t("PaseoPanel.89") : t("PaseoPanel.90"), { variant: "success" });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setMcpAuthorBusy(false);
+    }
+  };
+
+  const toggleMcpAvatar = async () => {
+    if (!connections || mcpAvatarBusy) return;
+    setMcpAvatarBusy(true);
+    try {
+      const next = !connections.hideMcpAvatar;
+      await prefRpc({ hideMcpAvatar: next });
+      await ctx.reloadConnections();
+      toast.show(next ? t("PaseoPanel.93") : t("PaseoPanel.94"), { variant: "success" });
+    } catch (cause) {
+      toast.error(errorMessage(cause));
+    } finally {
+      setMcpAvatarBusy(false);
+    }
+  };
+
   return (
     <View
       ref={rootRef}
       style={[{ flex: 1 }, keyboardInset > 0 ? { marginBottom: keyboardInset } : null]}
     >
-      <View style={{ paddingHorizontal: compact ? 12 : 20, paddingTop: compact ? 12 : 20, gap: 14 }}>
+      <View
+        style={{
+          paddingHorizontal: compact ? (dk === 2 ? 8 : 10) : dk === 2 ? 10 : dk === 1 ? 14 : 20,
+          paddingTop: compact ? (dk === 2 ? 8 : 10) : dk === 2 ? 10 : dk === 1 ? 14 : 20,
+          gap: dk === 2 ? 8 : dk === 1 ? 10 : 14,
+        }}
+      >
         <View>
           <Text style={ui.s.title}>{t("Nav.15")}</Text>
           <Text style={ui.s.muted}>{t("Settings.6")}{PLUGIN_VERSION} · {locale}</Text>
@@ -107,6 +259,7 @@ export function SettingsPage({ initialTab }: { initialTab?: "connection" | "work
           options={[
             { value: "connection", label: t("Settings.7"), icon: "Plug" },
             { value: "workspace", label: t("Nav.47"), icon: "Users" },
+            { value: "display", label: t("PaseoPanel.20"), icon: "SlidersHorizontal" },
             { value: "api", label: t("Nav.48"), icon: "Terminal" },
             { value: "account", label: t("Nav.16"), icon: "User" },
           ] as const}
@@ -269,6 +422,230 @@ export function SettingsPage({ initialTab }: { initialTab?: "connection" | "work
 
       {tab === "account" ? <AccountSettings /> : null}
 
+      {tab === "display" ? (
+      <>
+      <Card ui={ui} style={{ gap: 10 }}>
+        <Text style={ui.s.h2}>{t("PaseoPanel.20")}</Text>
+        <View style={{ gap: 6 }}>
+          <Text style={ui.s.label}>{t("PaseoPanel.80")}</Text>
+          <Select
+            ui={ui}
+            value={connections?.uiDensity ?? "default"}
+            disabled={changeDensityBusy}
+            searchable={false}
+            onChange={(next) => void changeDensity(next)}
+            options={[
+              { value: "default", label: t("PaseoPanel.81") },
+              { value: "compact", label: t("PaseoPanel.82") },
+              { value: "dense", label: t("PaseoPanel.83") },
+            ]}
+          />
+        </View>
+        <View style={{ gap: 6 }}>
+          <Text style={ui.s.label}>{t("PaseoPanel.122")}</Text>
+          <Select
+            ui={ui}
+            value={String(connections?.titleLines ?? 2)}
+            disabled={changeTitleLinesBusy}
+            searchable={false}
+            onChange={(next) => void changeTitleLines(next)}
+            options={[
+              { value: "2", label: "2" },
+              { value: "3", label: "3" },
+              { value: "4", label: "4" },
+              { value: "6", label: "6" },
+              { value: "10", label: "10" },
+              { value: "0", label: t("PaseoPanel.123") },
+            ]}
+          />
+        </View>
+        <Divider ui={ui} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("PaseoPanel.21")}
+          onPress={() => void toggleHideUnassigned()}
+          disabled={hideUnassignedBusy}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
+        >
+          <Icon name="UserMinus" size={17} color={connections?.hideUnassigned ? ui.c.accent : ui.c.muted} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.s.body, { fontWeight: "600" }]}>{t("PaseoPanel.21")}</Text>
+            <Text style={ui.s.tiny}>{t("PaseoPanel.22")}</Text>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2,
+              alignItems: connections?.hideUnassigned ? "flex-end" : "flex-start",
+              backgroundColor: connections?.hideUnassigned ? ui.c.accent : ui.c.surface2,
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: connections?.hideUnassigned ? ui.c.accentFg : ui.c.muted }} />
+          </View>
+        </Pressable>
+        <Divider ui={ui} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("PaseoPanel.25")}
+          onPress={() => void toggleHideCardProject()}
+          disabled={hideCardProjectBusy}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
+        >
+          <Icon name="FolderKanban" size={17} color={connections?.hideCardProject ? ui.c.accent : ui.c.muted} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.s.body, { fontWeight: "600" }]}>{t("PaseoPanel.25")}</Text>
+            <Text style={ui.s.tiny}>{t("PaseoPanel.26")}</Text>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2,
+              alignItems: connections?.hideCardProject ? "flex-end" : "flex-start",
+              backgroundColor: connections?.hideCardProject ? ui.c.accent : ui.c.surface2,
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: connections?.hideCardProject ? ui.c.accentFg : ui.c.muted }} />
+          </View>
+        </Pressable>
+        <Divider ui={ui} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("PaseoPanel.29")}
+          onPress={() => void toggleHideNewButton()}
+          disabled={hideNewButtonBusy}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
+        >
+          <Icon name="PlusSquare" size={17} color={connections?.hideNewButton ? ui.c.accent : ui.c.muted} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.s.body, { fontWeight: "600" }]}>{t("PaseoPanel.29")}</Text>
+            <Text style={ui.s.tiny}>{t("PaseoPanel.30")}</Text>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2,
+              alignItems: connections?.hideNewButton ? "flex-end" : "flex-start",
+              backgroundColor: connections?.hideNewButton ? ui.c.accent : ui.c.surface2,
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: connections?.hideNewButton ? ui.c.accentFg : ui.c.muted }} />
+          </View>
+        </Pressable>
+        <Divider ui={ui} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("PaseoPanel.70")}
+          onPress={() => void toggleIssuePopup()}
+          disabled={issuePopupBusy}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
+        >
+          <Icon name="SquarePen" size={17} color={connections?.issuePopup ? ui.c.accent : ui.c.muted} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.s.body, { fontWeight: "600" }]}>{t("PaseoPanel.70")}</Text>
+            <Text style={ui.s.tiny}>{t("PaseoPanel.71")}</Text>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2,
+              alignItems: connections?.issuePopup ? "flex-end" : "flex-start",
+              backgroundColor: connections?.issuePopup ? ui.c.accent : ui.c.surface2,
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: connections?.issuePopup ? ui.c.accentFg : ui.c.muted }} />
+          </View>
+        </Pressable>
+        <Divider ui={ui} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("PaseoPanel.74")}
+          onPress={() => void togglePriorityDots()}
+          disabled={priorityDotsBusy}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
+        >
+          <Icon name="CircleDot" size={17} color={connections?.priorityDots ? ui.c.accent : ui.c.muted} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.s.body, { fontWeight: "600" }]}>{t("PaseoPanel.74")}</Text>
+            <Text style={ui.s.tiny}>{t("PaseoPanel.75")}</Text>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2,
+              alignItems: connections?.priorityDots ? "flex-end" : "flex-start",
+              backgroundColor: connections?.priorityDots ? ui.c.accent : ui.c.surface2,
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: connections?.priorityDots ? ui.c.accentFg : ui.c.muted }} />
+          </View>
+        </Pressable>
+        <Divider ui={ui} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("PaseoPanel.87")}
+          onPress={() => void toggleMcpAuthor()}
+          disabled={mcpAuthorBusy}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
+        >
+          <Icon name="Bot" size={17} color={connections?.mcpAuthorAsAgent ? ui.c.accent : ui.c.muted} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.s.body, { fontWeight: "600" }]}>{t("PaseoPanel.87")}</Text>
+            <Text style={ui.s.tiny}>{t("PaseoPanel.88")}</Text>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2,
+              alignItems: connections?.mcpAuthorAsAgent ? "flex-end" : "flex-start",
+              backgroundColor: connections?.mcpAuthorAsAgent ? ui.c.accent : ui.c.surface2,
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: connections?.mcpAuthorAsAgent ? ui.c.accentFg : ui.c.muted }} />
+          </View>
+        </Pressable>
+        <Divider ui={ui} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("PaseoPanel.91")}
+          onPress={() => void toggleMcpAvatar()}
+          disabled={mcpAvatarBusy}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
+        >
+          <Icon name="UserMinus" size={17} color={connections?.hideMcpAvatar ? ui.c.accent : ui.c.muted} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[ui.s.body, { fontWeight: "600" }]}>{t("PaseoPanel.91")}</Text>
+            <Text style={ui.s.tiny}>{t("PaseoPanel.92")}</Text>
+          </View>
+          <View
+            style={{
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2,
+              alignItems: connections?.hideMcpAvatar ? "flex-end" : "flex-start",
+              backgroundColor: connections?.hideMcpAvatar ? ui.c.accent : ui.c.surface2,
+            }}
+          >
+            <View style={{ width: 19, height: 19, borderRadius: 10, backgroundColor: connections?.hideMcpAvatar ? ui.c.accentFg : ui.c.muted }} />
+          </View>
+        </Pressable>
+      </Card>
+
+      </>
+      ) : null}
+
       {tab === "connection" ? (
       <>
       <Card ui={ui} style={{ gap: 10 }}>
@@ -277,7 +654,7 @@ export function SettingsPage({ initialTab }: { initialTab?: "connection" | "work
           accessibilityRole="button"
           onPress={() => void toggleInternal()}
           disabled={allowInternalBusy}
-          style={({ pressed }) => [ui.s.row, { gap: 10, paddingVertical: 4 }, pressed && ui.s.pressed]}
+          style={({ pressed }) => [ui.s.row, { gap: dk ? 7 : 10, paddingVertical: dk === 2 ? 2 : dk === 1 ? 3 : 4 }, pressed && ui.s.pressed]}
         >
           <Icon name="ShieldAlert" size={17} color={connections?.allowInternal ? ui.c.warning : ui.c.muted} />
           <View style={{ flex: 1, gap: 2 }}>

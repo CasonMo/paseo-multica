@@ -1,7 +1,7 @@
 {
   "name": "paseo-multica",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "files": [
     "LICENSE",
     "README.md",
@@ -18,7 +18,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint client index.client.tsx",
-    "test": "node --no-warnings tools/test-html-preview.mjs"
+    "test": "node --no-warnings tools/test-html-preview.mjs && node --no-warnings tools/test-review-fixes.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.17.0-beta.1",
@@ -32,6 +32,6 @@
     "typescript-eslint": "^8.73.0",
     "zod": "^4.4.3"
   },
-  "description": "Paseo plugin: native Multica admin console (issues, kanban, team, chat, automation, inbox, execution logs, API debugging)",
+  "description": "Paseo plugin: native Multica admin console (issues, kanban, projects, docs, team, chat, automation, inbox, execution logs, API debugging) with a workspace board panel, workflow-driven columns and Paseo-only routing",
   "license": "MIT"
 }

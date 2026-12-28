@@ -69,6 +69,7 @@ export function IssueRow({
   subtitle?: string;
   running?: { name: string; avatar_url?: string | null };
 }) {
+  const dk = ui.density === "dense" ? 2 : ui.density === "compact" ? 1 : 0;
   return (
     <Pressable
       accessibilityRole="button"
@@ -76,15 +77,20 @@ export function IssueRow({
       onPress={onPress}
       style={({ pressed }) => [
         ui.s.row,
-        { gap: 8, height: 36, paddingHorizontal: 8, borderRadius: 6 },
+        {
+          gap: dk ? 5 : 8,
+          height: dk === 2 ? 27 : dk === 1 ? 31 : 36,
+          paddingHorizontal: dk ? 5 : 8,
+          borderRadius: 6,
+        },
         pressed && ui.s.pressed,
       ]}
     >
-      <Icon name={issueStatusIcon(issue, statuses)} size={14} color={issueStatusColor(issue, statuses)} />
-      <Text numberOfLines={1} style={[ui.s.idText, { minWidth: 68 }]}>
+      <Icon name={issueStatusIcon(issue, statuses)} size={dk ? 12 : 14} color={issueStatusColor(issue, statuses)} />
+      <Text numberOfLines={1} style={[ui.s.idText, { minWidth: dk ? 56 : 68 }]}>
         {issue.identifier}
       </Text>
-      <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, color: ui.c.fg }}>
+      <Text numberOfLines={1} style={{ flex: 1, fontSize: dk === 2 ? 12.5 : dk === 1 ? 13 : 14, color: ui.c.fg }}>
         {issue.title}
       </Text>
       {running ? (

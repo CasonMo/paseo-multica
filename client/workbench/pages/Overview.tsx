@@ -11,7 +11,7 @@ import { UsageCard } from "../UsageCard";
 
 export function OverviewPage() {
   const ctx = useWorkbench();
-  const { theme, compact, narrow, api, statuses, bump, user, workspaceId, navigate, invalidate, toast } = ctx;
+  const { theme, compact, narrow, api, statuses, bump, user, workspaceId, navigate, invalidate, toast, hideNewButton } = ctx;
   const { width: windowWidth } = useWindowDimensions();
   // 独立窗口窄视口时 onLayout 可能滞后，用窗口尺寸兜底保证 hero 指标 2×2
   const halfMetrics = compact || narrow || windowWidth < 1000;
@@ -69,7 +69,9 @@ export function OverviewPage() {
 
   const heroActions = (
     <View style={[ui.s.row, { gap: 8, flexWrap: "wrap" }]}>
-      <Btn ui={ui} label={t("Overview.5")} icon="Plus" tone="primary" onPress={() => navigate("issues", { create: "1" })} />
+      {!hideNewButton ? (
+        <Btn ui={ui} label={t("Overview.5")} icon="Plus" tone="primary" onPress={() => navigate("issues", { create: "1" })} />
+      ) : null}
       <Btn ui={ui} label={t("Nav.4")} icon="Users" onPress={() => navigate("team")} />
     </View>
   );
@@ -149,7 +151,17 @@ export function OverviewPage() {
                 <ErrorNote ui={ui} message={recent.error} onRetry={recent.refresh} />
               </View>
             ) : recentList.length === 0 ? (
-              <Empty ui={ui} icon="Inbox" title={t("Overview.15")} description={t("Overview.16")} action={<Btn ui={ui} label={t("Overview.5")} tone="primary" icon="Plus" onPress={() => navigate("issues", { create: "1" })} />} />
+              <Empty
+                ui={ui}
+                icon="Inbox"
+                title={t("Overview.15")}
+                description={t("Overview.16")}
+                action={
+                  hideNewButton ? undefined : (
+                    <Btn ui={ui} label={t("Overview.5")} tone="primary" icon="Plus" onPress={() => navigate("issues", { create: "1" })} />
+                  )
+                }
+              />
             ) : (
               <View style={{ flex: compact ? 0 : 1 }}>
                 <ScrollView
