@@ -226,6 +226,7 @@ export interface IssueInsights {
   usage: IssueUsage | null;
   timeline: TimelineEntry[];
   comments: DetailComment[];
+  commentTotal: number | null;
 }
 
 function useDetailRpc<Result>(key: string | null, version: string | number, interval: number, request: () => Promise<Result>) {
@@ -283,6 +284,7 @@ export function useIssueInsights(issueId: string, ready = true) {
     runs: (result?.runs ?? []) as unknown as TaskRun[],
     timeline: (result?.timeline ?? []) as unknown as TimelineEntry[],
     comments: (result?.comments ?? []) as unknown as DetailComment[],
+    commentTotal: result?.commentTotal ?? null,
     usage: result?.usage ?? null,
   };
   return { ...data, loading, refresh, error: result === null || result?.error ? t("Detail.insightsFailed") : null };

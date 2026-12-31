@@ -1,18 +1,23 @@
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { Avatar, Dot, IconBtn, type Ui } from "../../../ui/bits";
+import { Avatar, Dot, IconBtn, Tag, type Ui } from "../../../ui/bits";
+import { useWorkbench } from "../../../app/context";
 import { RunningChip, type WorkingAgent } from "../Execution";
 import { t } from "../../../i18n/i18n";
 import { issueStatusColor, relTime } from "../../../data/model";
 import { IssueRow, PriorityMark } from "../../../ui/parts";
-import type { Catalog } from "./data";
+import { useBoardCounts, type Catalog } from "./data";
+import { commentDelta, isAssigneeField, moveRequest } from "./board";
+import { useStatusDrag } from "../../../platform/web";
+import { useAction } from "../../projects/useAction";
 import { groupRows, timeline, type Row } from "./issues";
 import { laneField, localDay, priorities, sortKeys, type ViewSettings } from "./view";
 
 type LayoutProps = {
   ui: Ui;
   small: boolean;
+  titleLines: number;
   catalog: Catalog;
   settings: ViewSettings;
   issues: Row[];
@@ -31,6 +36,21 @@ export function Layouts(props: LayoutProps) {
   const lanes = viewMode === "swimlane";
   const board = viewMode === "board";
   const grouping = lanes ? laneField(settings.grouping) : settings.grouping;
+  const { scopeKey } = useWorkbench();
+  const totals = useBoardCounts(board || lanes ? issues : null);
+  const action = useAction(ui);
+  const canDrag = board && grouping === "status" && catalog.canManage && !action.busy;
+  const drag = useStatusDrag(canDrag, (id, from, status) => {
+    const issue = issues.find(row => row.id === id && row.status === from);
+    if (!issue) return;
+    const request = moveRequest(issue, status, catalog.entries);
+    if (request) action.run({
+      request, success: t("IssueDetail.96"),
+      confirm: { label: t("Views.move"), message: t("Views.moveConfirm", {
+        a: issue.identifier, b: catalog.valueLabel("status", status),
+      }) },
+    });
+  });
   const order = grouping === "status" ? statusKeys : grouping === "priority" ? priorities : [];
   const groups = [...groupRows(issues, grouping, order)].filter(([, rows]) => board || rows.length);
   const width = small ? 242 : 278;
@@ -57,15 +77,26 @@ export function Layouts(props: LayoutProps) {
   const card = (issue: Row) => {
     const running = working.get(issue.id);
     const assignee = catalog.text(issue, "assignee");
-    const details = [
-      issue.project_id && catalog.text(issue, "project"), catalog.text(issue, "label"),
-      ...catalog.properties.map(property => {
-        const text = catalog.text(issue, `property:${property.id}`);
-        return text && t("Views.change", { a: property.name, b: text });
-      }),
-    ].filter(Boolean).join(" · ");
+    const total = totals.get(issue.id)?.total;
+    const added = total === undefined ? 0 : commentDelta(scopeKey, issue.id, total);
+    const labels = issue.labels ?? [];
+    const accessible = [names.get(issue.id), catalog.text(issue, "label"),
+      total !== undefined && t("Views.commentTotal", { a: total }), added > 0 && t("Views.newComments", { a: added })];
+    const details: ReactNode[] = [];
+    if (issue.project_id) details.push(catalog.text(issue, "project"));
+    for (const property of catalog.properties) {
+      const text = catalog.text(issue, `property:${property.id}`);
+      if (!text) continue;
+      const label = t("Views.change", { a: property.name, b: text });
+      if (details.length) details.push(" · ");
+      if (isAssigneeField(property.name)) {
+        accessible.push(label);
+        details.push(<Icon key={property.id} name="User" size={12} color={ui.c.muted} />, "\u00a0", text);
+      } else details.push(label);
+    }
     return (
-      <Pressable key={issue.id} accessibilityRole="button" accessibilityLabel={names.get(issue.id)} onPress={() => open(issue.id)}
+      <Pressable key={issue.id} ref={drag.source(issue.id, issue.status)} accessibilityRole="button"
+        accessibilityLabel={accessible.filter(Boolean).join(", ")} onPress={() => open(issue.id)}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
           ui.s.card,
           ui.s.gap6,
@@ -77,19 +108,37 @@ export function Layouts(props: LayoutProps) {
           <Text style={[ui.s.idText, ui.s.grow]} numberOfLines={1}>{issue.identifier}</Text>
           <PriorityMark ui={ui} priority={issue.priority} />
         </View>
-        <Text numberOfLines={3} style={ui.s.h2}>{issue.title}</Text>
+        <Text numberOfLines={props.titleLines || undefined} style={ui.s.h2}>{issue.title}</Text>
+        {labels.length ? (
+          <View style={[ui.s.row, ui.s.gap4, { flexWrap: "wrap" }]}>
+            {labels.map(label => (
+              <View key={label.id} style={{ maxWidth: "100%" }}>
+                <Tag ui={ui} label={label.name} color={/^#[\da-f]{6}$/i.test(label.color) ? label.color : ui.c.muted} />
+              </View>
+            ))}
+          </View>
+        ) : null}
         <View style={[ui.s.row, ui.s.gap6]}>
           <Dot color={issueStatusColor(issue, catalog.entries)} />
           <Text style={[ui.s.tiny, ui.s.grow]} numberOfLines={1}>{catalog.text(issue, "status")}</Text>
           <Text style={ui.s.tiny}>{catalog.text(issue, "due_date") || relTime(issue.updated_at)}</Text>
         </View>
-        {details ? <Text numberOfLines={2} style={ui.s.tiny}>{details}</Text> : null}
-        {running ? <RunningChip ui={ui} agent={running} compact /> : (
-          <View style={[ui.s.row, ui.s.gap6]}>
-            {issue.assignee_id ? <Avatar ui={ui} name={assignee} size={19} /> : null}
-            <Text style={[ui.s.tiny, ui.s.grow]} numberOfLines={1}>{assignee}</Text>
-          </View>
-        )}
+        {details.length ? <Text numberOfLines={2} style={ui.s.tiny}>{details}</Text> : null}
+        <View style={[ui.s.row, ui.s.gap6, { flexWrap: "wrap" }]}>
+          {running ? <RunningChip ui={ui} agent={running} compact /> : (
+            <>
+              {issue.assignee_id ? <Avatar ui={ui} name={assignee} size={19} /> : null}
+              <Text style={[ui.s.tiny, ui.s.grow]} numberOfLines={1}>{assignee}</Text>
+            </>
+          )}
+          {total !== undefined ? (
+            <View style={[ui.s.row, ui.s.gap4, { marginLeft: "auto" }]}>
+              <Icon name="MessageSquare" size={13} color={ui.c.muted} />
+              <Text style={ui.s.tiny}>{total}</Text>
+              {added > 0 ? <Tag ui={ui} tone="accent" label={t("Views.newComments", { a: added })} /> : null}
+            </View>
+          ) : null}
+        </View>
       </Pressable>
     );
   };
@@ -100,17 +149,24 @@ export function Layouts(props: LayoutProps) {
     </ScrollBox>
   );
   if (board) return (
-    <ScrollBox horizontal offset={scrollY} onOffset={onScrollY} contentContainerStyle={[ui.s.gap12, { flexGrow: 1, padding: 10 }]}>
-      {groups.map(([key, rows]) => (
-        <View key={key} style={[ui.s.gap8, { width, flexGrow: 1, backgroundColor: ui.c.fill, borderRadius: 10, padding: 6 }]}>
-          {heading(key, rows)}
-          <ScrollView nestedScrollEnabled contentContainerStyle={ui.s.gap8}>
-            {rows.map(card)}
-            {!rows.length ? <Text style={[ui.s.tiny, { textAlign: "center", paddingVertical: 16 }]}>{t("Issues.54")}</Text> : null}
-          </ScrollView>
-        </View>
-      ))}
-    </ScrollBox>
+    <>
+      {action.dialog}
+      <ScrollBox horizontal offset={scrollY} onOffset={onScrollY} contentContainerStyle={[ui.s.gap12, { flexGrow: 1, padding: 10 }]}>
+        {groups.map(([key, rows]) => (
+          <View key={key} ref={drag.target(catalog.entries.find(entry => entry.key === key)?.key)}
+            style={[ui.s.gap8, {
+              width, flexGrow: 1, backgroundColor: ui.c.fill, borderRadius: 10, padding: 4,
+              borderWidth: 2, borderColor: drag.over === key ? ui.c.brand : "transparent",
+            }]}>
+            {heading(key, rows)}
+            <ScrollView nestedScrollEnabled contentContainerStyle={ui.s.gap8}>
+              {rows.map(card)}
+              {!rows.length ? <Text style={[ui.s.tiny, { textAlign: "center", paddingVertical: 16 }]}>{t("Issues.54")}</Text> : null}
+            </ScrollView>
+          </View>
+        ))}
+      </ScrollBox>
+    </>
   );
 
   const grouped = (render: (issue: Row) => ReactNode) => groups.map(([key, rows]) => (

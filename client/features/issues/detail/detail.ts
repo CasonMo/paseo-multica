@@ -44,6 +44,18 @@ export function commentNotice(item: DetailComment) {
   if (item.content_redacted) return "Detail.commentRedacted";
 }
 
+export function commentSource(item: DetailComment) {
+  switch (item.actor_source) {
+    case "mcp": return "Detail.viaMcp";
+    case "cli": return "Detail.viaCli";
+    case "api": return "Detail.viaApi";
+  }
+}
+
+export function canManageIssues(role?: string) {
+  return role === "owner" || role === "admin" || role === "member";
+}
+
 export type IssueEdits = { title?: string; description?: string };
 
 export function issuePatch(issue: DetailIssue, edits: IssueEdits) {

@@ -11,7 +11,7 @@ when explicitly enabled on the host — a constrained local CLI control panel ar
 - **Workbench** — three-pane desktop layout, a single-column mobile flow and a compact
   middle layout. **Decisions** groups personal requests by open issue, prioritizing
   unanswered agent questions over follow-ups like mentions or sub-issue completions.
-  Closed issues, superseded assignments and plain unread messages do not count. **Active** preserves the actual queue, startup,
+  Closed issues, superseded assignments and plain unread messages do not count. **In flight** preserves the actual queue, startup,
   runtime or environment state on retries. **Failed** reconciles unresolved failure
   notifications with visible run snapshots before applying the personal filter.
   **Follow up** lists the remaining open issues, newest update first. The workbench
@@ -22,12 +22,13 @@ when explicitly enabled on the host — a constrained local CLI control panel ar
 - **Inbox** — the inbox, archive and snoozed tabs render only nearby rows. Search
   still covers all returned notifications; the analytics preview shows up to 20.
 - **Issue operations** — list, board, table, timeline (Gantt) and swimlane views share
-  one filter/group/sort model. Create and edit scoped, saved and shared views. Open an
+  one filter/group/sort model. Board and swimlane cards show colored labels, comment
+  totals and increases since the last visit. Create and edit scoped, saved and shared views. Open an
   issue to manage its status, properties, quick actions,
   parent/child and blocking relations, linked pull requests, labels, assignment, pinned
   comments and comment/issue attachments. Servers without the table API fall back to
   compatible list queries with client-side filtering.
-- **Issue execution and discussion** — bottom-docked comments, inline thread replies,
+- **Issue execution and discussion** — bottom-docked comments with tool-source badges, inline thread replies,
   quotes, pins, agent `@`mentions, answer cards, stop, retry, reassign, supplement instructions, live task
   steps, run history, costs and token usage. Discussion stays in the main pane; attributes
   and execution logs share a collapsible side panel on wide layouts and a drawer on narrow
@@ -74,7 +75,8 @@ when explicitly enabled on the host — a constrained local CLI control panel ar
 
 ## Setup
 
-1. Install from the Paseo registry or locally with `paseo plugin add /path/to/paseo-multica`.
+1. In Paseo 0.16.2 or later, install **Multica** from the plugin registry
+   or a local checkout with `paseo plugin add /path/to/paseo-multica`.
 2. Open **Multica → Settings → Connections**, add the official cloud or a self-hosted
    API root and enter a personal access token created in Multica (Settings → API tokens).
 3. Pick a workspace. The connection is tested against `/api/me` and `/api/workspaces`
@@ -94,6 +96,14 @@ when explicitly enabled on the host — a constrained local CLI control panel ar
   to include other assignees and unassigned issues. Select an issue to open its discussion.
 - Use **Issues** to switch between list, board, table, timeline and swimlane views.
   Filter, group, save or share a view. Open an issue to edit it.
+- In **Board → Group and sort**, group by **Status**. On desktop, drag a card to
+  another status and confirm. Only the status is submitted; use issue details on touch
+  devices. **Card title lines** defaults to two; choose 3, 4, 6, 10 or Unlimited.
+- Open a card to establish its local comment baseline. The new count is a net increase,
+  not server unread state. **Via MCP**, **Via CLI** and **Via API** preserve the original
+  author; no badge means the source is unconfirmed, not proof of manual authorship.
+- Use **Chat** to talk to your Multica agent, such as your project lead. The plugin
+  does not dispatch issues or relay comments to Paseo agents.
 - Use the sidebar **New** menu from any screen to start a task, project, document
   or agent. List search, filters, saved view and scroll position survive page navigation
   within the same connection and workspace.
@@ -113,8 +123,9 @@ The UI follows Paseo's language by default and can be pinned in Settings (Follow
 English / 中文). All UI strings live in `tools/i18n-zh.json` and
 `tools/i18n-en.json`, compiled to `client/i18n/i18n-resources.ts` by
 `node tools/i18n-build.mjs`; call sites use `t()` from `client/i18n/i18n.ts`.
-The build checks key parity and matching placeholders. Regenerate media per locale with
-`node tools/render-media.mjs en|zh`.
+The build checks key parity and matching placeholders. The registry uses `OVERVIEW.md`
+and the English `media` by default. Simplified Chinese uses `OVERVIEW.zh-CN.md` and
+`translations.zh-CN.media` in `paseo-plugin.json`.
 
 ## Media & provenance
 

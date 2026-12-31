@@ -1,6 +1,9 @@
-import { useMemo, useState } from "react";
+import { useRpc } from "@getpaseo/plugin/client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { issueCommentCountsRpc } from "../../../../shared/contracts/rpc";
 import { asList, asRecord, str, usePagedQuery, useQuery, type ApiFn } from "../../../data/api";
-import { beginQuery } from "../../../data/cache";
+import { beginQuery, useResourceVersion } from "../../../data/cache";
+import { canManageIssues, memberIdentity, validId } from "../detail/detail";
 import { useWorkbench } from "../../../app/context";
 import { t } from "../../../i18n/i18n";
 import {
@@ -13,6 +16,51 @@ import { localDay, phaseKeys, priorities, tableQuery, type Scope, type ViewSetti
 
 const rowsPath = "/api/issues/table/rows";
 const unreadPath = "/api/issues/unread";
+
+type CommentEntry = { stamp: string; checked: number; total?: number };
+
+export function useBoardCounts(issues: Row[] | null) {
+  const { api, scope } = useWorkbench();
+  useResourceVersion(api, "board-seen");
+  const request = useRpc(issueCommentCountsRpc);
+  const latest = useRef(request);
+  latest.current = request;
+  const cache = useMemo(() => new Map<string, CommentEntry>(), [scope]);
+  const [totals, setTotals] = useState(cache);
+  useEffect(() => {
+    if (!scope || !issues) return;
+    const ids = new Set(issues.map(issue => issue.id));
+    for (const id of cache.keys()) if (!ids.has(id)) cache.delete(id);
+    const missing: { id: string; stamp: string }[] = [];
+    for (const issue of issues) {
+      if (!validId(issue.id)) continue;
+      const stamp = issue.last_activity_at ?? issue.updated_at;
+      const total = issue.comment_count;
+      const entry = cache.get(issue.id);
+      if (typeof total === "number" && Number.isSafeInteger(total) && total >= 0) {
+        cache.set(issue.id, { stamp, total, checked: Date.now() });
+      } else if (!entry || entry.stamp !== stamp || Date.now() - entry.checked > 60_000) {
+        missing.push({ id: issue.id, stamp });
+      }
+    }
+    setTotals(new Map(cache));
+    let active = true;
+    const load = async () => {
+      for (let start = 0; active && start < missing.length; start += 4) {
+        const batch = missing.slice(start, start + 4);
+        const counts = await latest.current({ ...scope, issueIds: batch.map(item => item.id) });
+        if (!active) return;
+        for (const { id, stamp } of batch) {
+          cache.set(id, { stamp, checked: Date.now(), total: Object.hasOwn(counts, id) ? counts[id] : undefined });
+        }
+        setTotals(new Map(cache));
+      }
+    };
+    void load().catch(() => {});
+    return () => { active = false; };
+  }, [scope, issues, cache]);
+  return totals;
+}
 
 export function useRows(scope: Scope, settings: ViewSettings, catalog: Catalog, working: ReadonlyMap<string, unknown>) {
   const { api, scopeKey, statusesLoading, user, live } = useWorkbench();
@@ -89,15 +137,15 @@ const fallbackStatuses: IssueStatusEntry[] = Object.entries(builtin).map(([key, 
 }));
 
 export function useCatalog(editing: boolean) {
-  const { api, scopeKey, workspaceId, statuses, locale } = useWorkbench();
+  const { api, scopeKey, workspaceId, statuses, locale, user } = useWorkbench();
   const projects = usePagedQuery<Project>(api, "/api/projects", { pageSize: 100 }, scopeKey, "projects");
   const agents = usePagedQuery<Agent>(
     api, "/api/agents", { pageSize: 100, query: { include_archived: "true" } }, scopeKey, "agents",
   );
   const squads = usePagedQuery<Squad>(api, "/api/squads", { pageSize: 100 }, scopeKey, "squads");
   const labels = usePagedQuery<Label>(api, editing ? "/api/labels" : null, { pageSize: 100 }, scopeKey, "labels");
-  const members = useQuery(api, workspaceId ? `/api/workspaces/${workspaceId}/members` : null,
-    { select: data => asList(data, "members") }, scopeKey);
+  const members = usePagedQuery<Record<string, unknown>>(api, workspaceId ? `/api/workspaces/${workspaceId}/members` : null,
+    { pageSize: 100, autoExhaust: true }, scopeKey, "members");
   const definitions = useQuery(api, "/api/properties", {
     query: { include_usage: false },
     select: data => asList(data, "properties").flatMap(raw => {
@@ -109,10 +157,11 @@ export function useCatalog(editing: boolean) {
     const entries = statuses.length ? statuses : fallbackStatuses;
     const properties = definitions.data ?? [];
     const actors: Option[] = [];
-    for (const member of members.data ?? []) {
-      const person = asRecord(member.user);
-      const id = str(person.id ?? member.user_id ?? member.id);
-      if (id) actors.push({ value: `member:${id}`, label: str(person.name ?? member.name) || t("Execution.11"), icon: "User" });
+    let canManage = false;
+    for (const member of members.items) {
+      const { id, name, role } = memberIdentity(member);
+      if (id === user?.id) canManage = canManageIssues(role);
+      if (id) actors.push({ value: `member:${id}`, label: name || t("Execution.11"), icon: "User" });
     }
     for (const agent of agents.items) {
       actors.push({ value: `agent:${agent.id}`, label: agent.name, icon: "Bot", archived: Boolean(agent.archived_at) });
@@ -176,8 +225,8 @@ export function useCatalog(editing: boolean) {
     };
     const propertyKeys = properties.map(property => `property:${property.id}`);
     const sortable = propertyKeys.filter(key => ["date", "text", "number", "url", "select"].includes(propertyFor(key)!.type));
-    return { entries, properties, choices, propertyFor, label, valueLabel, text, propertyKeys, sortable };
-  }, [statuses, definitions.data, projects.items, agents.items, squads.items, members.data, labels.items, locale]);
+    return { entries, properties, choices, propertyFor, label, valueLabel, text, propertyKeys, sortable, canManage };
+  }, [statuses, definitions.data, projects.items, agents.items, squads.items, members.items, user?.id, labels.items, locale]);
 
   const lookups = [projects, agents, squads, ...(editing ? [labels] : [])];
   const failed = [...lookups, members, definitions].find(result => result.error);

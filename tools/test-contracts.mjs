@@ -15,8 +15,16 @@ assert.ok(manifest.requirements.paseo);
 for (const version of [json("package.json").version, lock.version, lock.packages[""].version]) {
   assert.equal(PLUGIN_VERSION, version);
 }
-for (const path of [manifest.icon, ...manifest.media, "index.client.tsx", "index.server.ts"]) {
+const chinese = manifest.translations["zh-CN"];
+assert.ok(chinese.name.trim() && chinese.description.trim());
+assert.ok(manifest.media.length && manifest.media.every(path => path.startsWith("assets/screenshots/en/")));
+assert.deepEqual(chinese.media, manifest.media.map(path => path.replace("/en/", "/zh/")));
+for (const path of [manifest.icon, ...manifest.media, ...chinese.media, "index.client.tsx", "index.server.ts"]) {
   assert.ok(!path.startsWith("/") && !path.includes("\\") && !path.split("/").includes("..") && existsSync(join(root, path)));
+}
+for (const path of ["OVERVIEW.md", "OVERVIEW.zh-CN.md"]) {
+  assert.ok(read(path).trim());
+  assert.doesNotMatch(read(path), /\bpaseo plugin add\b|\bnpm (?:install|i)\b/i);
 }
 assert.equal(new Set(API_ROUTES.map(([method, path]) => method + path.replace(/\{[^}]+\}/g, "{}"))).size, API_ROUTES.length);
 const zh = json("tools/i18n-zh.json");

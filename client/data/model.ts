@@ -36,6 +36,8 @@ export interface Issue {
   start_date?: string | null;
   stage?: string | null;
   labels?: { id: string; name: string; color: string }[];
+  comment_count?: number;
+  last_activity_at?: string;
   created_at: string;
   updated_at: string;
   archived_at?: string | null;
@@ -330,6 +332,7 @@ export interface Comment {
   parent_id?: string | null;
   content: string;
   author_type?: string;
+  actor_source?: string | null;
   author_id?: string;
   author_name?: string;
   created_at: string;

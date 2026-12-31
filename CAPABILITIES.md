@@ -18,6 +18,8 @@ not imply native UI coverage.
 | Inbox read/archive/snooze/delete and bulk operations | Native | Sidebar → Inbox; `/api/inbox/*` | Virtualized inbox, archive and snoozed tabs; full-response search; never marks all read on entry; destructive actions confirmed |
 | Issue creation, manual or with agent/squad | Native | Issues → New; `POST /api/issues`, `/api/issues/quick-create` | Optional attachments on desktop/web |
 | Issue views: list/board/table/timeline/swimlane | Native with fallback | Issues; `POST /api/issues/table/rows`, fallback `GET /api/issues` | Old servers without table rows filter loaded pages client-side |
+| Board and swimlane cards | Native | Colored labels, adjustable title lines, comment totals and net increases; `GET /api/issues/{id}/comments` | Local baseline, not exact unread. Desktop status boards allow confirmed status-only drag via `PUT /api/issues/{id}` |
+| Issue comment origin | Native | MCP, CLI or API badge next to author in discussions and pins | Requires server-stamped `actor_source`; no forwarding to Paseo agents |
 | Filters, grouping, sorting, saved/shared views | Native with fallback | Issues → Filters / Display / Saved views; `/api/issue-views` | Advanced filters may fall back; conflicts preserve the draft |
 | Custom statuses, properties, quick actions | Native | Settings → Issue settings; issue detail custom properties; `/api/issue-statuses`, `/api/properties`, `/api/issues/{id}/properties/{propertyId}`, `/api/quick-actions` | Role and active-count limits; typed property values set/cleared on issues; type immutable, archive/restore supported |
 | Issue editing, assignment, parent/child, blockers, related issues, PR links | Native | Issue detail → Attributes / Relations | Depends on compatible server fields |

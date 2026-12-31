@@ -5,7 +5,8 @@ that needs a human first: agent questions and actionable notifications to answer
 flight, failures to investigate and unfinished issues to follow up on. It retains the Multica issue,
 project, docs, chat, team, automation, analytics and settings capabilities.
 
-The baseline is official Multica `v0.19.1`. The plugin works with the official
+Requires Paseo 0.16.2 or later on desktop, web, iOS or Android. Both English and
+Simplified Chinese are available. The baseline is Multica `v0.19.1`. The plugin works with the official
 `https://api.multica.ai` service and self-hosted servers, including older servers that
 lack newer endpoints. Unsupported operations degrade or explain the limitation.
 
@@ -20,14 +21,14 @@ lack newer endpoints. Unsupported operations degrade or explain the limitation.
   that expands as a labelled overlay from its toggle; icons carry hover hints.
   Narrow screens use one page at a time and a
   bottom action bar. The sidebar is not forced open when there is no workspace.
-- **Workbench** has four counters and a virtualized list:
+- **Workbench** has four counters and a virtualized list with tinted section headings and counts:
   - **Decisions** counts open issues, not notifications. An unanswered agent
     question takes priority, then the latest actionable request (including mentions,
     review requests, sub-issue and blocker completion). Closed status categories,
     settled requests, handoff updates, snoozes and other recipients are excluded.
     Assignment-related notices check the current member assignee; older servers
     without assignee fields fall back to the recipient on an open issue.
-  - **Active** uses real `/api/agent-task-snapshot` rows for queued, dispatched, running,
+  - **In flight** uses real `/api/agent-task-snapshot` rows for queued, dispatched, running,
     starting and waiting for a local directory. Retry information is separate.
   - **Failed** reconciles unresolved action-required failure notices with visible runs
     before applying the personal filter. A missing snapshot is not evidence of recovery.
@@ -39,7 +40,7 @@ lack newer endpoints. Unsupported operations degrade or explain the limitation.
     **My work** includes issues assigned to you or your agents; **Workspace** includes
     other assignees and unassigned issues, using workspace members for display names.
     If the inbox or run snapshot fails, the count is unavailable rather than guessed.
-  - **Mine** limits rows to the viewer's assignments/initiated tasks and owned agents;
+  - **My work** limits rows to the viewer's assignments/initiated tasks and owned agents;
     **Workspace** widens to what the viewer may see. Ordinary unread messages do not
     become decisions. The home screen caps follow-up loading at two pages (200 open
     summaries) and shows a notice when truncated; the issue page has the rest.
@@ -68,6 +69,23 @@ lack newer endpoints. Unsupported operations degrade or explain the limitation.
   same filtering/sorting model. The table endpoint is preferred; older servers fall back
   to list queries and client-side filtering. Saved views are validated and conflicts
   preserve the user's changes. Open an issue to edit it individually.
+- **Board and swimlane cards** show colored labels under the title and a person
+  icon beside the name in the Assignee custom field. Set the title
+  limit in Group and sort (2 by default; 3, 4, 6, 10, or Unlimited). On a desktop
+  status board, editors can drag to another known status and confirm. The plugin
+  sends only `{status}` to `PUT /api/issues/{id}`, never the assignee. The details
+  status picker remains available without dragging. Normal Multica workflow rules apply.
+- **Comment counts** prefer issue totals. For missing counts the daemon reads
+  `GET /api/issues/{id}/comments?roots_only=true&summary=true` for loaded cards
+  in batches of up to four, including replies. Only numbers return to cards. The
+  same scoped lookup handles truncated detail lists. Failed or incomplete results
+  are not treated as zero. The last total viewed in detail and title preference
+  stay local to the connection, user and workspace (up to 1,000 issue baselines).
+  The first visit establishes a baseline; deletions can offset new comments. No
+  read receipt is sent for this counter.
+- **Comment origin** uses the server's `actor_source` for MCP, CLI or API badges,
+  preserving the author. Missing metadata is not evidence of human authorship.
+  Chat stays in Multica; no issue or comment is forwarded to Paseo agents.
 
 ## Setup and connections
 
@@ -196,8 +214,9 @@ require confirmation.
 
 - **Multica server:** the configured API base URL is the only destination for issue,
   doc, chat, project, team and analytics content, over HTTPS/HTTP from the daemon.
-  WebSocket frames go to the same server's `/ws` endpoint. Multica dispatches prompts
-  and agent runs to its own runtimes; this plugin adds no third-party destination.
+  WebSocket frames go to the same server's `/ws` endpoint. Multica dispatches work
+  to its runtimes, which may send prompts and tool results to their configured
+  model providers. The plugin does not contact those providers directly.
 - **Skill sources (indirect):** on Search the daemon sends the query to Multica
   (`/api/skills/search`), which may forward it to ClawHub. Confirming Import sends
   the source URL, conflict policy and visibility to Multica (`/api/skills/import`).
@@ -230,8 +249,7 @@ require confirmation.
 - **External links:** buttons to the Multica website/GitHub/self-hosted app open in the
   system browser only after a click. Issue links inside task Markdown navigate inside the
   plugin instead; identifier links use a read-only issue lookup on the configured server.
-  The plugin sends no analytics or background
-  requests; the GitHub co-creation banner only opens links visually.
+  The plugin sends no telemetry. The GitHub banner only opens links on click.
 - **Optional host CLI:** on explicit opt-in, invokes the locally installed `multica`
   binary on the daemon host with fixed arguments. It receives no browser content and
   returns only validated summaries (version, status, sizes, log counts). The plugin does

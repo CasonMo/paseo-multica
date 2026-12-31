@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { DisplayDialog, FilterDialog, ScopeDialog } from "./views/Controls";
 import { useCatalog, useRows } from "./views/data";
 import { Layouts } from "./views/Layouts";
+import { boardTitleLines, saveTitleLines } from "./views/board";
 import { SavedViews } from "./views/SavedViews";
 import {
   columnKeys, defaults, filterCount, laneField, modes, routeScope, scopes,
@@ -39,6 +40,7 @@ export function IssuesPage() {
   const [search, setSearch] = useState(() => remembered?.search ?? "");
   const scrollByMode = useRef<Record<string, number>>(sameScope && remembered ? { ...remembered.scroll } : {});
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [titleLines, setTitleLines] = useState(() => boardTitleLines(scopeKey));
   const [creating, setCreating] = useState<{ status?: string; project?: string } | null>(null);
   const input = useRef<TextInput>(null);
   const working = useWorkingAgents(api, scopeKey);
@@ -200,6 +202,7 @@ export function IssuesPage() {
       {paged.error ? <ErrorNote ui={ui} message={paged.error} onRetry={paged.hasMore ? paged.loadMore : paged.refresh} /> : null}
       {paged.loading && !visible.length ? <LoadingRow ui={ui} /> : visible.length || emptyBoard ? (
         <Layouts key={settings.viewMode} ui={ui} small={small} catalog={catalog} settings={settings} issues={visible}
+          titleLines={titleLines}
           statusKeys={statusKeys} working={working} open={open} create={create} sort={sort}
           scrollY={scrollByMode.current[settings.viewMode] ?? 0} onScrollY={rememberScroll} />
       ) : !paged.error ? (
@@ -214,7 +217,14 @@ export function IssuesPage() {
       </View>
       {panel === "scope" ? <ScopeDialog {...controls} scope={scope} apply={selectScope} /> : null}
       {panel === "filter" ? <FilterDialog {...controls} settings={settings} apply={apply} /> : null}
-      {panel === "display" ? <DisplayDialog {...controls} settings={settings} apply={apply} /> : null}
+      {panel === "display" ? <DisplayDialog {...controls} settings={settings} titleLines={titleLines}
+        apply={(next, lines) => {
+          if (lines !== titleLines) {
+            saveTitleLines(scopeKey, lines);
+            setTitleLines(lines);
+          }
+          apply(next);
+        }} /> : null}
       {panel === "saved" ? (
         <SavedViews {...controls} active={active} scope={scope} settings={{ ...settings, search }} onSaved={setActive}
           apply={(saved, next, value) => { setSettings(value); setSearch(value.search); selectScope(next, saved); }} />

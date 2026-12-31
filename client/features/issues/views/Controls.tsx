@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-na
 import { Btn, Chips, ErrorNote, Field, IconBtn, Select, type Ui } from "../../../ui/bits";
 import { t } from "../../../i18n/i18n";
 import { options, type Catalog, type Option } from "./data";
+import { titleOptions } from "./board";
 import {
   condition, defaults, dimensions, filterCount, group, groupKeys, laneField, scopes, sortKeys, validDay, validValue,
   type Condition, type DateRange, type FilterValue, type Group, type Scope, type ViewSettings,
@@ -92,15 +93,16 @@ function fieldOptions(catalog: Catalog, keys: string[]) {
   return keys.map(value => ({ value, label: catalog.label(value) }));
 }
 
-export function DisplayDialog({ ui, catalog, close, settings, apply }: Controls & {
-  settings: ViewSettings; apply(value: ViewSettings): void;
+export function DisplayDialog({ ui, catalog, close, settings, titleLines, apply }: Controls & {
+  settings: ViewSettings; titleLines: number; apply(value: ViewSettings, lines: number): void;
 }) {
   const [draft, setDraft] = useState(settings);
+  const [lines, setLines] = useState(String(titleLines));
   const lanes = draft.viewMode === "swimlane";
   const groups = groupKeys.filter(key => !lanes || !["status", "none"].includes(key));
   return (
     <Dialog ui={ui} title={t("Views.display")} close={close}
-      footer={<Btn ui={ui} label={t("Views.apply")} tone="primary" onPress={() => apply(draft)} />}>
+      footer={<Btn ui={ui} label={t("Views.apply")} tone="primary" onPress={() => apply(draft, Number(lines))} />}>
       <Text style={ui.s.label}>{t(lanes ? "Views.lanesBy" : "Views.groupBy")}</Text>
       <Select ui={ui} value={lanes ? laneField(draft.grouping) : draft.grouping}
         options={fieldOptions(catalog, [...groups, ...catalog.propertyKeys])} placeholder={t("Views.unavailable")}
@@ -116,6 +118,14 @@ export function DisplayDialog({ ui, catalog, close, settings, apply }: Controls 
       ) : null}
       <Toggle ui={ui} label={t("Views.subIssues")} value={draft.showSubIssues}
         onChange={showSubIssues => setDraft({ ...draft, showSubIssues })} />
+      {draft.viewMode === "board" || lanes ? (
+        <>
+          <Text style={ui.s.label}>{t("Views.titleLines")}</Text>
+          <Chips ui={ui} value={lines} onChange={setLines} options={titleOptions.map(value => ({
+            value: String(value), label: value ? t("Views.lines", { a: value }) : t("Views.unlimited"),
+          }))} />
+        </>
+      ) : null}
       <LookupNote ui={ui} catalog={catalog} />
     </Dialog>
   );

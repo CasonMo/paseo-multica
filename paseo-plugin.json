@@ -1,20 +1,22 @@
 {
   "id": "multica",
   "name": "Multica",
-  "description": "Native Multica engineering workbench: review personal requests, monitor live runs, retry failures and follow up on unfinished issues. Five issue views, searchable inbox, docked comments with in-plugin issue links, Markdown and safe HTML previews, projects, chat, knowledge base, automation, analytics and optional local CLI controls. Supports cloud and self-hosted servers.",
+  "description": "Manage Multica issues and projects in Paseo, update status on the board, follow discussions and chat with Multica agents.",
   "translations": {
     "zh-CN": {
       "name": "Multica",
-      "description": "Paseo 原生 Multica 研发工作台：按工单汇总个人请求与智能体提问、实时跟踪执行、重试异常并跟进其余未完成工单。提供五种任务视图、可搜索的收件箱、底部固定评论框与插件内工单链接跳转、Markdown 和安全 HTML 预览、项目、聊天、知识库、自动化、用量分析及可选本机 CLI 管理，支持官方云和自建服务器。"
+      "description": "在 Paseo 中管理 Multica 工单与项目，在看板上更新状态、跟进讨论，并与 Multica 智能体对话。",
+      "media": [
+        "assets/screenshots/zh/overview.png",
+        "assets/screenshots/zh/kanban.png",
+        "assets/screenshots/zh/issue-detail.png"
+      ]
     }
   },
   "media": [
     "assets/screenshots/en/overview.png",
     "assets/screenshots/en/kanban.png",
-    "assets/screenshots/en/issue-detail.png",
-    "assets/screenshots/zh/overview.png",
-    "assets/screenshots/zh/kanban.png",
-    "assets/screenshots/zh/issue-detail.png"
+    "assets/screenshots/en/issue-detail.png"
   ],
   "icon": "assets/icon.png",
   "requirements": {

@@ -18,13 +18,15 @@ import { QuestionCard } from "./detail/QuestionCard";
 import { Receipts } from "./detail/RunActions";
 import { QuickActions, Relations } from "./detail/Relations";
 import {
-  activeStatus, commentNotice, isIssueComment, issuePatch, memberIdentity, parseQuestion, questionState, runStatusLabel, validId,
+  activeStatus, canManageIssues, commentNotice, commentSource, isIssueComment, issuePatch, memberIdentity, parseQuestion, questionState, runStatusLabel, validId,
   type Attachment, type DetailComment, type DetailIssue, type IssueEdits,
 } from "./detail/detail";
 import { draftKey, quoteText, readDraft, updateDraft } from "./detail/drafts";
 import { useIssueLinkPress } from "./detail/useIssueLinkPress";
 import { useAction } from "../projects/useAction";
 import { propertySchema, type Property } from "./views/issues";
+import { markSeen } from "./views/board";
+import { cacheFor } from "../../data/cache";
 import { MarkdownWithHtml } from "../../ui/MarkdownWithHtml";
 import { useKeyboardInset } from "../../platform/use-keyboard-inset";
 import { asList, asRecord, usePagedQuery, useQuery } from "../../data/api";
@@ -177,7 +179,7 @@ function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComme
   );
   const members = useMemo(() => membersQuery.items.map(memberIdentity).filter((member) => member.id), [membersQuery.items]);
   const role = members.find((member) => member.id === ctx.user?.id)?.role;
-  const canManage = role === "owner" || role === "admin" || role === "member";
+  const canManage = canManageIssues(role);
   const agents = agentsQuery.data ?? [];
   const pinnedQuery = useQuery(api, issueId ? `/api/issues/${issueId}/pinned-comments` : null, {
     select: (data) => asList<DetailComment>(data, "comments"),
@@ -194,6 +196,12 @@ function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComme
     },
   }, key);
   const insights = useIssueInsights(issueId, !ctx.loading);
+  const viewed = useRef(false);
+  useEffect(() => {
+    if (!issue || insights.commentTotal === null || (viewed.current && !scrollState.atBottom)) return;
+    viewed.current = true;
+    if (markSeen(scopeKey, issue.id, insights.commentTotal)) cacheFor(api).invalidate(["board-seen"]);
+  }, [api, scopeKey, issue, insights.commentTotal, scrollState.atBottom]);
   const comments = insights.comments.filter((item) => isIssueComment(item, issue?.id));
   const commentById = new Map(comments.map((item) => [item.id, item]));
   const focus = focusComment ? commentById.get(focusComment) : undefined;
@@ -551,6 +559,7 @@ function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComme
               <View style={[ui.s.row, { gap: 6 }]}>
                 <Icon name="Pin" color={ui.c.brand} size={14} />
                 <Text style={[ui.s.label, { flex: 1 }]}>{commentAuthor(pin, agents, members).name}</Text>
+                <CommentSource ui={ui} item={pin} />
                 {canManage ? <IconBtn ui={ui} icon="PinOff" label={t("Detail.unpin")} busy={issueAction.busy} onPress={() => togglePin(pin)} /> : null}
               </View>
               <Text selectable style={ui.s.body} numberOfLines={commentById.has(pin.id) ? 3 : undefined}>{displayMentions(pin.content || "")}</Text>
@@ -1284,6 +1293,11 @@ function commentAuthor(
   };
 }
 
+function CommentSource({ ui, item }: { ui: Ui; item: DetailComment }) {
+  const source = commentSource(item);
+  return source ? <Tag ui={ui} label={t(source)} tone="accent" /> : null;
+}
+
 function CommentNotice({ ui, item }: { ui: Ui; item: DetailComment }) {
   const notice = commentNotice(item);
   return notice ? <Text style={[ui.s.tiny, { color: ui.c.warning }]}>{t(notice)}</Text> : null;
@@ -1345,6 +1359,7 @@ function CommentCard({
           {author.name}
         </Text>
         {item.author_type === "agent" ? <Tag ui={ui} label={t("AgentDetail.23")} tone="accent" /> : null}
+        <CommentSource ui={ui} item={item} />
         {replyToName ? (
           <Text numberOfLines={1} style={[ui.s.tiny, { flexShrink: 1 }]}>
             {t("Execution.58")} {replyToName}

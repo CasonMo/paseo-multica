@@ -5,7 +5,7 @@ import { useWorkbench } from "../../app/context";
 import { asList, usePagedQuery, useQuery } from "../../data/api";
 import { Btn, Empty, ErrorNote, IconBtn, LoadingRow, Tag, useUi } from "../../ui/bits";
 import { t } from "../../i18n/i18n";
-import { issueStatusLabel, relTime, type Agent, type Issue } from "../../data/model";
+import { issueStatusLabel, relTime, withAlpha, type Agent, type Issue } from "../../data/model";
 import { IssueDetailPage } from "../issues/IssueDetail";
 import { CreateIssueModal } from "../issues/IssueCreate";
 import { memberIdentity, runStatusLabel } from "../issues/detail/detail";
@@ -260,7 +260,13 @@ export function Desk() {
               <Empty ui={ui} icon="Inbox" title={emptyTitle} action={emptyAction} />
             )}
             renderSectionHeader={({ section }) => (
-              <Text style={[ui.s.label, { paddingHorizontal: 7, paddingVertical: 6 }]}>{t("Desk." + section.key)} · {section.data.length}</Text>
+              <Text accessibilityRole="header" style={[ui.s.label, {
+                backgroundColor: section.key === "recovered" ? ui.c.fill : withAlpha(tones[section.key], ui.c.dark ? 0.2 : 0.12),
+                color: ui.c.fg, fontWeight: "600", borderRadius: 6, overflow: "hidden",
+                paddingHorizontal: 10, paddingVertical: 6, marginVertical: 4,
+              }]}>
+                {t("Desk." + section.key)} · {section.data.length}
+              </Text>
             )}
             renderItem={({ item, index, section }) => {
               const group = section.key;

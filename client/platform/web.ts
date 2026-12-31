@@ -1,4 +1,64 @@
 import { Platform } from "react-native";
+import { useRef, useState } from "react";
+
+type DragEvent = {
+  preventDefault(): void;
+  relatedTarget: unknown;
+  dataTransfer: { effectAllowed: string; dropEffect: string; setData(type: string, value: string): void };
+};
+type DragNode = {
+  draggable: boolean;
+  contains(node: unknown): boolean;
+  ondragstart(event: DragEvent): void;
+  ondragend(): void;
+  ondragover(event: DragEvent): void;
+  ondragleave(event: DragEvent): void;
+  ondrop(event: DragEvent): void;
+};
+
+export function useStatusDrag(allowed: boolean, move: (id: string, from: string, to: string) => void) {
+  const dragged = useRef<{ id: string; status: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const browser = globalThis as { matchMedia?(query: string): { matches: boolean } };
+  const enabled = allowed && Platform.OS === "web" && browser.matchMedia?.("(any-pointer: fine)")?.matches !== false;
+  const end = () => {
+    dragged.current = null;
+    setOver(null);
+  };
+  const source = (id: string, status: string) => (element: unknown) => {
+    if (!element || Platform.OS !== "web") return;
+    const node = element as DragNode;
+    node.draggable = enabled;
+    node.ondragstart = event => {
+      if (!enabled) return event.preventDefault();
+      dragged.current = { id, status };
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("application/x-multica-issue", "move");
+    };
+    node.ondragend = end;
+  };
+  const target = (status: string | undefined) => (element: unknown) => {
+    if (!element || Platform.OS !== "web") return;
+    const node = element as DragNode;
+    node.ondragover = event => {
+      if (!enabled || !status || !dragged.current || dragged.current.status === status) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setOver(status);
+    };
+    node.ondragleave = event => {
+      if (!node.contains(event.relatedTarget)) setOver(null);
+    };
+    node.ondrop = event => {
+      const issue = dragged.current;
+      end();
+      if (!enabled || !status || !issue || issue.status === status) return;
+      event.preventDefault();
+      move(issue.id, issue.status, status);
+    };
+  };
+  return { source, target, over };
+}
 
 type Viewport = {
   height: number;

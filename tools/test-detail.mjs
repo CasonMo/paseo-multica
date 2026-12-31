@@ -6,6 +6,7 @@ import {
   canInvoke,
   canSupplement,
   commentNotice,
+  commentSource,
   eligibleAgents,
   hideToolDetails,
   isIssueComment,
@@ -34,6 +35,10 @@ assert.equal(isIssueComment({ ...local, id: "../bad" }, "issue-demo"), false);
 assert.equal(commentNotice(local), undefined);
 assert.equal(commentNotice({ ...local, body_truncated: true }), "Detail.commentTruncated");
 assert.equal(commentNotice({ ...local, content_redacted: true }), "Detail.commentRedacted");
+assert.equal(commentSource({ author_type: "member", actor_source: "mcp" }), "Detail.viaMcp");
+assert.equal(commentSource({ author_type: "agent", actor_source: "cli" }), "Detail.viaCli");
+assert.equal(commentSource({ author_type: "member", content: "MCP" }), undefined);
+assert.equal(commentSource({ actor_source: "unknown" }), undefined);
 
 const issue = { title: "Title", description: "Original" };
 assert.deepEqual(issuePatch(issue, issue), {});

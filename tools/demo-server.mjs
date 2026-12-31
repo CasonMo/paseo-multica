@@ -28,7 +28,7 @@ const routes = [
   [/^\/api\/issues$/, () => ({ issues: D.issues, total: D.issues.length, created_by_user_id: D.me.id })],
   [/^\/api\/issues\/([^/]+)$/, (m) => D.issues.find((i) => i.id === m[1]) ?? D.issues[0]],
   [/^\/api\/issues\/([^/]+)\/children$/, () => ({ issues: [] })],
-  [/^\/api\/issues\/([^/]+)\/labels$/, () => ({ labels: [D.labels[0]] })],
+  [/^\/api\/issues\/([^/]+)\/labels$/, match => ({ labels: D.issues.find(issue => issue.id === match[1])?.labels ?? [] })],
   [/^\/api\/issues\/([^/]+)\/comments$/, match => ({ comments: match[1] === D.issues[0].id ? [...D.comments, { ...D.question, question_dismissed: answered }] : [] })],
   [/^\/api\/issues\/([^/]+)\/timeline$/, () => ({ timeline: D.timeline })],
   [/^\/api\/issues\/([^/]+)\/task-runs$/, () => ({ tasks: D.runs })],
@@ -59,7 +59,7 @@ const routes = [
   [/^\/api\/tasks\/([^/]+)\/messages$/, () => ({ messages: D.messages })],
 ];
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${port}`);
   const send = (data) => {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -75,6 +75,29 @@ const server = http.createServer((req, res) => {
   if (req.method === "POST" && url.pathname === "/api/issues/table/rows") {
     req.resume();
     return send({ rows: D.issues.map(issue => ({issue})), total: D.issues.length });
+  }
+  if (req.method === "PUT" && /^\/api\/issues\/[^/]+$/.test(url.pathname)) {
+    const issue = D.issues.find(item => url.pathname === "/api/issues/" + item.id);
+    if (!issue) return res.writeHead(404).end();
+    try {
+      let body = "";
+      req.setEncoding("utf8");
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 4096) return res.writeHead(413).end();
+      }
+      const patch = JSON.parse(body);
+      if (Object.keys(patch).length === 1 && typeof patch.status === "string") {
+        const status = D.statuses.find(item => item.key === patch.status);
+        if (!status) return res.writeHead(400).end();
+        issue.status = status.key;
+        issue.status_category = status.category;
+        issue.updated_at = D.iso(0);
+      }
+      return send(issue);
+    } catch {
+      return res.writeHead(400).end();
+    }
   }
   if (req.method === "POST" && /^\/api\/comments\/question-demo\/question-(answer|dismiss)$/.test(url.pathname)) {
     req.resume();

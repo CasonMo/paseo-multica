@@ -11,6 +11,7 @@ import {
   connectionsTestRpc,
   docCollaborationRpc,
   inboxBadgeRpc,
+  issueCommentCountsRpc,
   issueInsightsRpc,
   preferencesSaveRpc,
   taskLogRpc,
@@ -38,6 +39,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(apiRequestRpc, handlers.request);
   server.handle(attachmentUploadRpc, handlers.uploadAttachment);
   server.handle(inboxBadgeRpc, handlers.inboxBadge);
+  server.handle(issueCommentCountsRpc, handlers.issueCommentCounts);
   server.handle(issueInsightsRpc, handlers.issueInsights);
   server.handle(taskLogRpc, handlers.taskLog);
   server.handle(multicaEvents, realtime.subscribe);

@@ -10,13 +10,15 @@ const rowSchema = z.looseObject({
   labels: z.array(z.object({ id: z.string(), name: z.string(), color: z.string() })).nullish().transform(value => value ?? []),
 });
 const pageSchema = z.object({
-  rows: z.array(z.object({ issue: rowSchema })), total: z.number().int().nonnegative(),
+  rows: z.array(z.object({ issue: rowSchema, comment_count: z.number().int().nonnegative().optional().catch(undefined) })),
+  total: z.number().int().nonnegative(),
   next_cursor: z.string().max(4096).nullish(),
 });
 
 export function issuePage(data: unknown) {
   const page = pageSchema.parse(data);
-  return { issues: page.rows.map(row => row.issue), total: page.total, next_cursor: page.next_cursor };
+  const issues = page.rows.map(row => row.comment_count === undefined ? row.issue : { ...row.issue, comment_count: row.comment_count });
+  return { issues, total: page.total, next_cursor: page.next_cursor };
 }
 
 export function rowsRequest(query: object, limit: number, cursor?: string) {

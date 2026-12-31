@@ -167,7 +167,8 @@ const workbench = () => {
     body += card(left, row, 181, 44) + dot(left + 16, row + 22, tint);
     body += text(left + 31, row + 27, headings[section], { fill: C.muted });
     body += text(left + 166, row + 29, group.length, { size: 19, weight: 700, anchor: "end" });
-    body += text(268, top, headings[section] + "   " + group.length, { size: 13, fill: C.muted, weight: 600 });
+    body += rect(261, top - 19, 378, 28, { r: 6, fill: tint, opacity: 0.2 });
+    body += text(271, top, headings[section] + " · " + group.length, { size: 13, fill: C.fg, weight: 600 });
     top += 14;
     group.forEach(item => {
       if (top + 74 > H) return;
@@ -231,16 +232,31 @@ const kanban = () => {
     s += dot(cx + 16, 80, statusColor(cat)) + text(cx + 28, 84, statusName(cat), { size: 13, weight: 500 }) + text(cx + 28 + tw(statusName(cat), 13) + 8, 84, String(items.length), { size: 11.5, fill: C.faint });
     s += text(cx + cw - 16, 84, "+", { size: 15, fill: C.faint, anchor: "end" });
     items.forEach(({ issue, i }, k) => {
-      const cy = 96 + k * 108;
-      s += rect(cx + 8, cy, cw - 16, 100, { r: 10, fill: C.card, stroke: C.border });
+      const cy = 96 + k * 146;
+      s += rect(cx + 8, cy, cw - 16, 138, { r: 10, fill: C.card, stroke: C.border });
       s += text(cx + 18, cy + 20, issue.identifier, { size: 10.5, fill: C.faint, mono: true });
       s += prioMark(cx + cw - 40, cy + 10, issue.priority);
       const t = titleOf(i).replace(/^(示例需求：|Demo issue: )/, "");
-      s += text(cx + 18, cy + 40, fit(t, cw - 36, 12.5), { size: 12.5, weight: 500 });
-      s += text(cx + 18, cy + 56, fit(t.slice(LOCALE === "en" ? 24 : 10), cw - 36, 12.5), { size: 12.5, weight: 500, fill: C.muted });
+      let first = fit(t, cw - 36, 12.5).replace(/…$/, "");
+      if (LOCALE === "en" && first.length < t.length && t[first.length] !== " " && first.includes(" ")) {
+        first = first.slice(0, first.lastIndexOf(" "));
+      }
+      s += text(cx + 18, cy + 40, first, { size: 12.5, weight: 500 });
+      s += text(cx + 18, cy + 56, fit(t.slice(first.length).trim(), cw - 36, 12.5), { size: 12.5, weight: 500 });
+      const label = issue.labels[0];
+      const gate = label.id === D.labels[0].id;
+      s += chip(cx + 18, cy + 63, L(label.name.split("·")[1], gate ? "Gate" : "Cost"), {
+        size: 11, bg: label.color, fg: gate ? C.fg : C.shell,
+      });
+      const total = [...D.comments, D.question].filter(item => item.issue_id === issue.id).length;
+      s += text(cx + 18, cy + 99, L(`${total} 条评论`, `${total} comments`), { size: 11, fill: C.muted });
+      if (total > D.seenComments) {
+        const added = total - D.seenComments;
+        s += chip(cx + cw - 73, cy + 85, L(`新增 ${added}`, `${added} new`), { size: 11, bg: C.brand, fg: C.shell });
+      }
       const ai = issue.assignee_type === "agent" ? D.agents.findIndex((a) => a.id === issue.assignee_id) : -1;
-      s += avatar(cx + 18, cy + 68, 18, ai >= 0 ? agentName(ai)[0] : L("演", "D"), ai >= 0 ? ai : 5);
-      s += chip(cx + 42, cy + 68, fit(projectName(D.projects.findIndex((p) => p.id === issue.project_id)).replace(/^(示例项目·|Demo Project·)/, ""), 70, 10), { size: 10 });
+      s += avatar(cx + 18, cy + 110, 18, ai >= 0 ? agentName(ai)[0] : L("演", "D"), ai >= 0 ? ai : 5);
+      s += chip(cx + 42, cy + 110, fit(projectName(D.projects.findIndex((p) => p.id === issue.project_id)).replace(/^(示例项目·|Demo Project·)/, ""), 70, 10), { size: 10 });
     });
   });
   s += line(245, H - 42, W, H - 42) +
@@ -272,7 +288,10 @@ const issueDetail = () => {
   s += card(x, y, cw, 252);
   s += avatar(x + 16, y + 16, 22, L("演", "D"), 5);
   s += text(x + 46, y + 31, L("演示用户", "Demo User"), { size: 13.5, weight: 600 });
-  s += text(x + 46 + tw(L("演示用户", "Demo User"), 13.5) + 8, y + 31, L("回复 星尘·示例智能体", "Reply to Stardust·Demo Agent"), { size: 11.5, fill: C.faint });
+  if (D.comments[1].actor_source === "mcp") {
+    s += chip(x + 46 + tw(L("演示用户", "Demo User"), 13.5) + 8, y + 17, L("MCP 代发", "Via MCP"), { bg: C.brand, fg: C.shell, size: 10 });
+  }
+  s += text(x + 190, y + 31, L("回复 星尘·示例智能体", "Reply to Stardust·Demo Agent"), { size: 11.5, fill: C.faint });
   s += text(x + cw - 16, y + 31, L("3 分钟前", "3 min ago"), { size: 11.5, fill: C.faint, anchor: "end" });
   s += text(x + 46, y + 60, L("下一步要做什么？请继续示例流程。", "What next? Continue the demo flow."), { size: 13 });
   s += rect(x + 16, y + 76, cw - 32, 34, { r: 8, fill: C.canvas });

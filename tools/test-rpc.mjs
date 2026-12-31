@@ -252,6 +252,31 @@ async function collaboration(scope) {
 }
 
 async function insights(scope) {
+  const counts = issueIds => rpc("workbench.issue_comment_counts", { ...scope, issueIds });
+  await assert.rejects(counts(["../invalid"]), { name: "ZodError" });
+  await assert.rejects(counts(Array(5).fill("demo")), { name: "ZodError" });
+  await assert.rejects(rpc("workbench.issue_comment_counts", { ...scope, userId: "other", issueIds: ["demo"] }), /err.scope/);
+  const summary = id => "/api/issues/" + id + "/comments?roots_only=true&summary=true";
+  expectFetch(summary("one"), Response.json([{ issue_id: "one", id: "root", reply_count: 3, content: "private" }]));
+  expectFetch(summary("two"), Response.json({ total: 256, comments: [] }));
+  expectFetch(summary("no-access"), new Response(null, { status: 403 }));
+  assert.deepEqual(await counts(["one", "one", "two", "no-access"]), { one: 4, two: 256 });
+  expectFetch(summary("empty"), Response.json([]));
+  expectFetch(summary("cut"), Response.json([], { headers: { "X-Comments-Truncated": "true" } }));
+  expectFetch(summary("bad"), Response.json([{ id: "demo", reply_count: -1 }]));
+  expectFetch(summary("other"), Response.json([{ id: "demo", issue_id: "wrong" }]));
+  assert.deepEqual(await counts(["empty", "cut", "bad", "other"]), { empty: 0 });
+  const large = "/api/issues/many/";
+  expectFetch(large + "task-runs?limit=200", Response.json([]));
+  expectFetch(large + "usage", Response.json({}));
+  expectFetch(large + "timeline?limit=200", Response.json([]));
+  expectFetch(large + "comments?limit=200", Response.json([{ id: "last", actor_source: "mcp" }], {
+    headers: { "X-Comments-Truncated": "true" },
+  }));
+  expectFetch(summary("many"), Response.json([{ id: "root", issue_id: "many", reply_count: 350 }]));
+  const largeDetail = await rpc("workbench.issue_insights", { ...scope, issueId: "many" });
+  assert.equal(largeDetail.commentTotal, 351);
+  assert.equal(largeDetail.comments[0].actor_source, "mcp");
   const card = "界".repeat(13_000);
   const comments = [{ id: "demo-card", content: card }, ...Array.from({ length: 26 }, (_, index) => ({
     id: "demo-" + index, content: "x".repeat(20_001),
@@ -279,6 +304,7 @@ async function insights(scope) {
     assert.equal(detail.runs[0].result.output.length, 300);
     assert.equal(detail.timeline[0].details.handoff_note.length, 400);
     assert.ok(detail.comments[0].content === card);
+    assert.equal(detail.commentTotal, comments.length);
     assert.equal(detail.comments[1].content.length, 20_000);
     assert.equal(detail.comments.reduce((sum, item) => sum + item.content.length, 0), 500_000);
     assert.equal(detail.comments.at(-2).content.length, 7_000);

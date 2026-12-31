@@ -8,6 +8,8 @@ import {
   groupRows, issuePage, propertyValues, rowsRequest, timeline,
 } from "../client/features/issues/views/issues.ts";
 import { listPredicate, listQuery } from "../client/features/issues/views/fallback.ts";
+import "./resolve-ts.mjs";
+const { boardTitleLines, commentDelta, isAssigneeField, markSeen, moveRequest, saveTitleLines } = await import("../client/features/issues/views/board.ts");
 
 const statuses = [
   { key: "todo", category: "unstarted" },
@@ -16,6 +18,41 @@ const statuses = [
   { key: "custom_done", category: "done" },
 ];
 const today = "2024-02-29";
+assert.ok(isAssigneeField("负责人"));
+assert.ok(isAssigneeField("Assignee"));
+assert.equal(isAssigneeField("Reviewer"), false);
+assert.equal(isAssigneeField("项目负责人"), false);
+assert.equal(boardTitleLines("demo"), 2);
+saveTitleLines("demo", 0);
+assert.equal(boardTitleLines("demo"), 0);
+assert.equal(boardTitleLines("other"), 2);
+saveTitleLines("demo", 6);
+assert.equal(boardTitleLines("demo"), 6);
+saveTitleLines("demo", -1);
+assert.equal(boardTitleLines("demo"), 6);
+assert.equal(commentDelta("demo", "one", 7), 0);
+markSeen("demo", "one", 3);
+assert.equal(commentDelta("demo", "one", 7), 4);
+assert.equal(commentDelta("demo", "one", 2), 0);
+assert.equal(commentDelta("other", "one", 7), 0);
+assert.equal(commentDelta("demo", "other", 7), 0);
+markSeen("demo", "one", 0);
+assert.equal(commentDelta("demo", "one", 1), 1);
+const stored = new Map();
+globalThis.localStorage = { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) };
+saveTitleLines("persisted", 0);
+markSeen("persisted", "sample", 5);
+const reloaded = await import("../client/features/issues/views/board.ts?reloaded");
+assert.equal(reloaded.boardTitleLines("persisted"), 0);
+assert.equal(reloaded.commentDelta("persisted", "sample", 7), 2);
+delete globalThis.localStorage;
+const moving = { id: "demo", status: "todo", assignee_id: "unchanged", assignee_type: "agent" };
+assert.deepEqual(moveRequest(moving, "custom_review", statuses), {
+  method: "PUT", path: "/api/issues/demo", body: { status: "custom_review" },
+});
+assert.equal(moveRequest(moving, "todo", statuses), null);
+assert.equal(moveRequest(moving, "unknown", statuses), null);
+assert.equal(moveRequest({ ...moving, id: "../other" }, "custom_review", statuses), null);
 const mine = routeScope({ view: "mine", project: "project-demo" });
 const settings = {
   ...defaults("list"),
@@ -107,6 +144,7 @@ const others = [
 const issues = [example, ...others];
 const page = issuePage({ rows: [{ issue: example }], total: 2, next_cursor: "cursor-demo" });
 assert.equal(page.issues[0].id, example.id);
+assert.equal(issuePage({ rows: [{ issue: example, comment_count: 5 }], total: 1 }).issues[0].comment_count, 5);
 const info = pageInfo({ data: page }, 1, 1);
 assert.equal(info.hasMore, true);
 const request = pageRequest("/api/issues/table/rows", 50, 1, info.cursor);

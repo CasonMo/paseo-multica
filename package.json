@@ -1,7 +1,7 @@
 {
   "name": "paseo-multica",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "files": [
     "LICENSE",
     "README.md",
@@ -33,6 +33,6 @@
     "typescript-eslint": "^8.73.0",
     "zod": "^4.4.3"
   },
-  "description": "Paseo-native Multica engineering workbench for human decisions, issues, agent runs, projects and docs",
+  "description": "Manage Multica issues and projects in Paseo, update status on the board, follow discussions and chat with Multica agents.",
   "license": "MIT"
 }

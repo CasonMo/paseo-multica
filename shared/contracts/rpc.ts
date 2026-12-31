@@ -117,6 +117,7 @@ export const apiRequestOutput = z.object({
   code: z.string().optional(),
   durationMs: z.number(),
   nextCursor: z.string().max(4096).optional(),
+  commentsTruncated: z.boolean().optional(),
 });
 export type ApiRequestOutput = z.infer<typeof apiRequestOutput>;
 
@@ -223,6 +224,12 @@ export const inboxBadgeRpc = defineRpc({
   }),
 });
 
+export const issueCommentCountsRpc = defineRpc({
+  name: "workbench.issue_comment_counts",
+  input: sessionScope.extend({ issueIds: z.array(z.string().regex(/^[\w-]{1,256}$/)).min(1).max(4) }),
+  output: z.record(z.string(), z.number().int().nonnegative()),
+});
+
 export const issueInsightsRpc = defineRpc({
   name: "workbench.issue_insights",
   input: z.object({ ...requestScope, issueId: z.string().regex(/^[\w-]{1,256}$/) }),
@@ -231,6 +238,7 @@ export const issueInsightsRpc = defineRpc({
     usage: z.record(z.string(), z.unknown()),
     timeline: z.array(z.record(z.string(), z.unknown())),
     comments: z.array(z.record(z.string(), z.unknown())),
+    commentTotal: z.number().int().nonnegative().nullable(),
     error: z.string().nullable(),
   }),
 });

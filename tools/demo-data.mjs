@@ -44,6 +44,11 @@ export const properties = [
   },
   { id: "prop-demo-2", name: "上线日期", type: "date", archived: false, config: {} },
 ];
+export const labels = [
+  { id: "lb-1", name: "示例标签·门禁", color: "#0070e3", resource_type: "issue", usage_count: 6, description: "虚构标签", updated_at: iso(3 * 24 * 60 * MIN), created_at: iso(9 * 24 * 60 * MIN) },
+  { id: "lb-2", name: "示例标签·降本", color: "#3fb950", resource_type: "issue", usage_count: 3, description: "虚构标签", updated_at: iso(5 * 24 * 60 * MIN), created_at: iso(9 * 24 * 60 * MIN) },
+  { id: "lb-3", name: "示例标签·评审", color: "#e3b341", resource_type: "agent", usage_count: 2, description: "虚构标签", updated_at: iso(7 * 24 * 60 * MIN), created_at: iso(9 * 24 * 60 * MIN) },
+];
 export const issueTitles = [
   "示例需求：交接提示先流转 qa_passed",
   "示例需求：判断类材料补推荐与不选会怎样",
@@ -73,7 +78,8 @@ export const issues = issueTitles.map((title, i) => ({
   due_date: iso(-(i + 1) * 24 * 60 * MIN).slice(0,10),
   created_at: iso((i + 3) * 24 * 60 * MIN),
   updated_at: iso((i + 1) * 7 * MIN),
-  label_ids: [],
+  labels: [labels[i === 4 ? 1 : 0]],
+  label_ids: [labels[i === 4 ? 1 : 0].id],
   properties: i === 0 ? { "prop-demo-1": "opt-demo-low" } : {},
 }));
 export const runs = [
@@ -81,9 +87,10 @@ export const runs = [
   { id: "task-demo-2", agent_id: "agent-demo-3", status: "completed", kind: "comment", started_at: iso(35 * MIN), completed_at: iso(33 * MIN), created_at: iso(35 * MIN), attempt: 1, result: { output: "虚构产出：评审通过。" }, attribution: { source: "direct_human", initiator: { id: me.id, name: me.name }, evidence: { kind: "comment", ref_id: "cmt-demo-3" } }, usage: [{ provider: "anthropic", model: "claude-demo", input_tokens: 95000, output_tokens: 12000 }] },
   { id: "task-demo-3", agent_id: "agent-demo-2", can_supplement: true, status: "running", kind: "comment", started_at: iso(2 * MIN), completed_at: null, created_at: iso(2 * MIN), attempt: 1, attribution: { source: "direct_human", initiator: { id: me.id, name: me.name }, evidence: { kind: "comment", ref_id: "cmt-demo-2" } }, usage: [] },
 ];
+export const seenComments = 2;
 export const comments = [
   { id: "cmt-demo-1", issue_id: "issue-demo-1", parent_id: null, author_type: "agent", author_id: "agent-demo-1", author_name: agents[0].name, source_task_id: "task-demo-1", resolved_at: null, created_at: iso(49 * MIN), content: "【示例分析】通过\n\n已按虚构门禁确认 4 项清单：`DEMO_ARCH` 与 `DEMO_SENIOR` 的步骤正文与检查项回读一致，无人工项。\n\n快照 `demo.py --check` 通过，86 个文件零差异。" },
-  { id: "cmt-demo-2", issue_id: "issue-demo-1", parent_id: "cmt-demo-1", author_type: "member", author_id: me.id, author_name: me.name, source_task_id: null, resolved_at: null, created_at: iso(3 * MIN), content: "下一步要做什么？请继续示例流程。" },
+  { id: "cmt-demo-2", issue_id: "issue-demo-1", parent_id: "cmt-demo-1", author_type: "member", actor_source: "mcp", author_id: me.id, author_name: me.name, source_task_id: null, resolved_at: null, created_at: iso(3 * MIN), content: "下一步要做什么？请继续示例流程。" },
   { id: "cmt-demo-3", issue_id: "issue-demo-1", parent_id: "cmt-demo-1", author_type: "agent", author_id: "agent-demo-3", author_name: agents[2].name, source_task_id: "task-demo-2", resolved_at: null, created_at: iso(33 * MIN), content: "【示例评审】通过：净差异只有本单内容，冲突保留双方。" },
 ];
 export const timeline = [
@@ -109,11 +116,6 @@ export const days = Array.from({ length: 7 }, (_, i) => new Date(now - (6 - i) *
 export const usageDaily = days.map((date, i) => ({ date, model: "claude-demo", input_tokens: 1_200_000 + i * 260_000, output_tokens: 210_000 + i * 40_000, cache_read_tokens: 600_000 + i * 90_000, task_count: 120 + i * 30 }));
 export const failuresDaily = days.map((date, i) => ({ date, failure_reason: ["demo_provider_timeout", "demo_unknown", "demo_auth"][i % 3], task_count: [30, 10, 5][i % 3] }));
 export const runtimeDaily = days.map((date, i) => ({ date, total_seconds: 9000 + i * 1500, task_count: 120 + i * 30, failed_count: 4 + (i % 3), cancelled_count: 1 }));
-export const labels = [
-  { id: "lb-1", name: "示例标签·门禁", color: "#0070e3", resource_type: "issue", usage_count: 6, description: "虚构标签", updated_at: iso(3 * 24 * 60 * MIN), created_at: iso(9 * 24 * 60 * MIN) },
-  { id: "lb-2", name: "示例标签·降本", color: "#3fb950", resource_type: "issue", usage_count: 3, description: "虚构标签", updated_at: iso(5 * 24 * 60 * MIN), created_at: iso(9 * 24 * 60 * MIN) },
-  { id: "lb-3", name: "示例标签·评审", color: "#e3b341", resource_type: "agent", usage_count: 2, description: "虚构标签", updated_at: iso(7 * 24 * 60 * MIN), created_at: iso(9 * 24 * 60 * MIN) },
-];
 export const squads = [{ id: "sq-demo-1", name: "示例小队", avatar_url: null, leader_id: "agent-demo-1", member_count: 3, member_preview: ["agent-demo-1", "agent-demo-2", "agent-demo-3"], description: "虚构小队" }];
 export const skills = [
   { id: "sk-1", name: "demo-snapshot", slug: "demo-snapshot", description: "虚构技能：快照零差异检查", source: "workspace" },

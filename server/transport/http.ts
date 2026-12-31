@@ -215,7 +215,9 @@ async function sendRequest(options: RequestOptions, mode: "api" | "environment" 
       const nextCursor = cursor && cursor.length <= 4096 && safeResponse(cursor, server.token) === cursor ? cursor : undefined;
       const execution = /\/(?:tasks\/[^/]+\/messages|task-runs|active-task|agent-task-snapshot|logs)$/.test(routePath);
       const payload = mode === "environment" ? data : safeResponse(data, server.token, execution);
-      return { ok: true, status: response.status, data: payload, nextCursor, durationMs: Date.now() - started };
+      const commentsTruncated = response.headers.get("X-Comments-Truncated") === "true";
+      return { ok: true, status: response.status, data: payload, nextCursor, durationMs: Date.now() - started,
+        ...(commentsTruncated && { commentsTruncated }) };
     }
     const payload = (data && typeof data === "object" ? data : {}) as { error?: unknown; code?: unknown; message?: unknown };
     const code = typeof payload.code === "string" && safeResponse(payload.code, server.token) === payload.code && /^[a-z0-9_.-]{1,80}$/i.test(payload.code) ? payload.code : undefined;
