@@ -4,6 +4,53 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type ApiRouteTuple = readonly [HttpMethod, string, string];
 
 export const API_ROUTES: readonly ApiRouteTuple[] = [
+  ["POST", "/api/issues/{id}/description/edits", "EditIssueDescription"],
+  ["GET", "/api/issues/{id}/comments/idempotent", "LookupIdempotentComment"],
+  ["GET", "/api/issues/{id}/pinned-comments", "ListPinnedComments"],
+  ["POST", "/api/issues/{id}/wakeups/{wakeupID}/restore", "RestoreIssueWakeup"],
+  ["GET", "/api/issues/{id}/tree", "GetIssueTree"],
+  ["GET", "/api/tasks/{taskId}/usage", "GetTaskUsageByUser"],
+  ["POST", "/api/docs/reorder", "ReorderDocTree"],
+  ["POST", "/api/docs/{id}/edits", "EditDoc"],
+  ["GET", "/api/projects/{id}/progress", "GetProjectProgress"],
+  ["GET", "/api/projects/{id}/activity", "ListProjectActivity"],
+  ["POST", "/api/projects/{id}/description/edits", "EditProjectDescription"],
+  ["GET", "/api/projects/{id}/checkin", "ProjectCheckin"],
+  ["POST", "/api/projects/{id}/checkin/run", "ProjectCheckin"],
+  ["POST", "/api/projects/{id}/checkin/silent", "RecordProjectCheckinSilent"],
+  ["POST", "/api/projects/{id}/chat/compact", "CompactProjectChat"],
+  ["GET", "/api/squads/{id}/export-preview", "GetSquadExportPreview"],
+  ["POST", "/api/squads/{id}/export", "ExportSquad"],
+  ["GET", "/api/squads/{id}/briefs", "ListSquadBriefs"],
+  ["POST", "/api/comments/{commentId}/pin", "PinComment"],
+  ["POST", "/api/comments/{commentId}/question-answer", "AnswerCommentQuestion"],
+  ["POST", "/api/comments/{commentId}/question-dismiss", "DismissCommentQuestion"],
+  ["DELETE", "/api/comments/{commentId}/pin", "UnpinComment"],
+  ["GET", "/api/agent-avatars/suggestion", "SuggestAgentAvatar"],
+  ["GET", "/api/agent-names", "ListAgentNames"],
+  ["POST", "/api/agents/env/batch", "BatchUpdateAgentEnv"],
+  ["GET", "/api/dashboard/usage/by-squad", "GetDashboardUsageBySquad"],
+  ["GET", "/api/dashboard/squad-runtime", "GetDashboardSquadRunTime"],
+  ["GET", "/api/dashboard/failures/by-squad", "GetDashboardFailuresBySquad"],
+  ["GET", "/api/runtimes/rate-limits", "ListRuntimeRateLimits"],
+  ["PUT", "/api/runtimes/{runtimeId}/run-verification", "SetRunVerification"],
+  ["GET", "/api/runtimes/{runtimeId}/restart", "RuntimeRestart"],
+  ["POST", "/api/runtimes/{runtimeId}/restart", "RuntimeRestart"],
+  ["POST", "/api/runtimes/{runtimeId}/restart/{restartId}/cancel", "RuntimeRestart"],
+  ["GET", "/api/runtimes/{runtimeId}/update", "GetActiveUpdate"],
+  ["POST", "/api/runtimes/{runtimeId}/update/{updateId}/cancel", "CancelUpdate"],
+  ["POST", "/api/tasks/{taskId}/reassign", "ReassignTaskByUser"],
+  ["GET", "/api/issue-waiting-summaries", "ListWorkspaceWaitingSummaries"],
+  ["GET", "/api/chat/project-activity", "ProjectChatActivity"],
+  ["POST", "/api/chat/sessions/{sessionId}/queued-tasks/reorder", "ReorderQueuedChatTasks"],
+  ["PATCH", "/api/chat/sessions/{sessionId}/queued-tasks/{taskId}", "UpdateQueuedChatTask"],
+  ["PATCH", "/api/chat/sessions/{sessionId}/wakeups/{wakeupId}", "RescheduleChatSessionWakeup"],
+  ["POST", "/api/chat/sessions/{sessionId}/wakeups/{wakeupId}/restore", "RestoreChatSessionWakeup"],
+  ["POST", "/api/chat/sessions/{sessionId}/wakeups/{wakeupId}/fire", "FireChatSessionWakeup"],
+  ["GET", "/api/chat/history/search", "SearchChatHistory"],
+  ["POST", "/api/inbox/issues/{issueId}/snooze", "SnoozeInboxIssue"],
+  ["POST", "/api/inbox/issues/{issueId}/unsnooze", "UnsnoozeInboxIssue"],
+  ["POST", "/api/notification-preferences/auto-archive-prompt", "ResolveAutoArchivePrompt"],
   ["GET", "/api/agent-activity-30d", "GetWorkspaceAgentActivity30d"],
   ["GET", "/api/agent-builder/sessions", "ListAgentBuilderSessions"],
   ["POST", "/api/agent-builder/sessions", "CreateAgentBuilderSession"],
@@ -223,6 +270,7 @@ export const API_ROUTES: readonly ApiRouteTuple[] = [
   ["DELETE", "/api/docs/{id}", "DeleteDoc"],
   ["GET", "/api/docs/{id}", "GetDoc"],
   ["PATCH", "/api/docs/{id}", "UpdateDoc"],
+  ["POST", "/api/docs/{id}/collab-ticket", "CreateDocCollabTicket"],
   ["POST", "/api/docs/{id}/move", "MoveDoc"],
   // Docs discussions: newer Multica router entries, patched here until the generator reruns.
   ["GET", "/api/docs/{id}/task-runs", "ListDocTaskRuns"],
@@ -289,7 +337,6 @@ export const API_ROUTES: readonly ApiRouteTuple[] = [
   ["GET", "/api/issues", "ListIssues"],
   ["POST", "/api/issues", "CreateIssue"],
   ["POST", "/api/issues/batch-delete", "BatchDeleteIssues"],
-  ["POST", "/api/issues/batch-update", "BatchUpdateIssues"],
   ["GET", "/api/issues/child-progress", "ChildIssueProgress"],
   ["GET", "/api/issues/children", "ListChildrenByParents"],
   ["GET", "/api/issues/grouped", "ListGroupedIssues"],
@@ -581,48 +628,9 @@ export const API_ROUTES: readonly ApiRouteTuple[] = [
   ["POST", "/api/workspaces/{id}/weixin/logins/{loginId}/poll", "PollWeixinLogin"],
 ];
 
-const DOMAIN_LABELS: Record<string, string> = {
-  issues: "需求",
-  "issue-statuses": "状态",
-  "issue-workflows": "工作流",
-  "issue-views": "视图",
-  "issue-wakeups": "唤醒",
-  agents: "智能体",
-  squads: "小队",
-  chat: "聊天",
-  inbox: "收件箱",
-  autopilots: "自动化",
-  runtimes: "运行时",
-  skills: "技能",
-  projects: "项目",
-  workspaces: "工作区",
-  apps: "应用",
-  docs: "文档",
-  dashboard: "仪表盘",
-  comments: "评论",
-  attachments: "附件",
-  labels: "标签",
-  properties: "属性",
-  pins: "收藏",
-  "quick-actions": "快捷操作",
-  tokens: "令牌",
-  me: "我的",
-  daemon: "守护进程",
-  "cloud-billing": "云端账单",
-  "cloud-subscriptions": "云端订阅",
-  "cloud-runtime": "云端运行时",
-  integrations: "集成",
-  activity: "动态",
-  "upload-file": "上传",
-};
-
 export function routeDomain(path: string): string {
   const seg = path.replace(/^\/api\//, "").split("/")[0] ?? "";
   return seg;
-}
-
-export function domainLabel(domain: string): string {
-  return DOMAIN_LABELS[domain] ?? domain;
 }
 
 /** "GetWorkspaceAgentActivity30d" -> "Get workspace agent activity 30d" */
@@ -641,6 +649,14 @@ export function isInternalRoute(path: string): boolean {
 /** Public/auth surfaces the PAT proxy never calls. */
 export function isBlockedRoute(path: string): boolean {
   return (
+    path === "/api/cli-token" ||
+    path === "/api/agents/env/batch" ||
+    path === "/api/apps/mcp" ||
+    path.endsWith("/rotate-webhook-token") ||
+    path === "/api/cloud-runtime/nodes/exec" ||
+    path.startsWith("/api/webhooks/") ||
+    /\/(?:credential|signing-secret|rotate-webhook|token|launch|callback)$/.test(path) ||
+    path.endsWith("/collab-ticket") ||
     path.startsWith("/api/auth") ||
     path.startsWith("/auth") ||
     path.startsWith("/ws") ||
@@ -671,3 +687,8 @@ export function routeMatches(method: string, path: string): boolean {
 }
 
 export const ROUTE_COUNT = API_ROUTES.length;
+
+export function routeVisible([method, path]: ApiRouteTuple, internal = false) {
+  return !isBlockedRoute(path) && !path.endsWith("/env") && (!isInternalRoute(path) || internal) &&
+    !(method === "POST" && path.startsWith("/api/tokens"));
+}

@@ -1,5 +1,6 @@
-import { t, messages } from "./client/workbench/i18n";
-import { resources } from "./client/workbench/i18n-resources";
+import { localStore } from "./client/platform/storage";
+import { t, messages } from "./client/i18n/i18n";
+import { resources } from "./client/i18n/i18n-resources";
 import type {
   PluginClientContext,
   PluginScreenProps,
@@ -8,50 +9,23 @@ import type {
 } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
-import { MULTICA_LOGO_SVG } from "./client/workbench/Logo";
+import { MULTICA_LOGO_SVG } from "./client/ui/Logo";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text } from "react-native";
-import { WorkbenchProvider, type PageKey } from "./client/workbench/context";
-import { useInboxBadgeVersion } from "./client/workbench/badge";
-import { Shell } from "./client/workbench/Shell";
-import { SettingsPage } from "./client/workbench/pages/Settings";
-import { inboxBadgeRpc } from "./shared/contracts";
+import { WorkbenchProvider, useWorkbench, type PageKey } from "./client/app/context";
+import { useInboxBadgeVersion } from "./client/data/badge";
+import { Shell } from "./client/app/Shell";
+import { SettingsPage } from "./client/features/settings/Settings";
+import { inboxBadgeRpc } from "./shared/contracts/rpc";
+
+import { locationFor, routeFrom, screenKey, type Route } from "./client/app/navigation";
 
 const SCREEN_ID = "multica";
 const SETTINGS_ID = "multica-connections";
 
-const PAGE_KEYS: PageKey[] = [
-  "overview",
-  "issues",
-  "issue",
-  "docs",
-  "projects",
-  "inbox",
-  "labels",
-  "workflows",
-  "team",
-  "chat",
-  "autopilot",
-  "settings",
-];
-
-// 深链/历史参数可能用导航语义名（automation），内部页键为 autopilot
-const PAGE_ALIASES: Record<string, PageKey> = { automation: "autopilot" };
-
-function asPage(value: string | undefined): PageKey | null {
-  if (!value) return null;
-  if ((PAGE_KEYS as string[]).includes(value)) return value as PageKey;
-  return PAGE_ALIASES[value] ?? null;
-}
-
-const LAST_SCREEN_KEY = "multica.lastScreen";
-type LocalStore = { getItem(key: string): string | null; setItem(key: string, value: string): void };
-function localStore(): LocalStore | null {
-  return (globalThis as { localStorage?: LocalStore }).localStorage ?? null;
-}
-function readLastScreen(): Record<string, string> | null {
+function readLastScreen(scopeKey: string): Record<string, string> | null {
   try {
-    const raw = localStore()?.getItem(LAST_SCREEN_KEY);
+    const raw = localStore()?.getItem(screenKey(scopeKey));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as unknown;
     return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : null;
@@ -59,47 +33,70 @@ function readLastScreen(): Record<string, string> | null {
     return null;
   }
 }
-function writeLastScreen(params: Record<string, string>) {
+function writeLastScreen(scopeKey: string, params: Record<string, string>) {
   try {
-    localStore()?.setItem(LAST_SCREEN_KEY, JSON.stringify(params));
+    localStore()?.setItem(screenKey(scopeKey), JSON.stringify(params));
   } catch {
     //  写不进去就退回到默认概览
   }
 }
 
+function ScopedShell({ detail, previous, setPrevious, restore, close }: {
+  detail: string | null;
+  previous: string | null;
+  setPrevious(scope: string): void;
+  restore(next: Route): void;
+  close(): void;
+}) {
+  const { page, params, user, workspaceId, scopeKey } = useWorkbench();
+  const ready = Boolean(user && workspaceId);
+  const changed = previous !== null && previous !== scopeKey;
+  const resuming = params.resume === "1";
+  useEffect(() => {
+    if (!ready) return;
+    if (scopeKey !== previous) setPrevious(scopeKey);
+    if (resuming || changed) {
+      close();
+      restore(resuming ? routeFrom(readLastScreen(scopeKey) ?? {}) : { page: page === "settings" ? "settings" : "home", params: {} });
+      return;
+    }
+    writeLastScreen(scopeKey, locationFor({ page, params }));
+  }, [ready, scopeKey, previous, resuming, changed, page, params, setPrevious, restore, close]);
+  if (ready && (resuming || changed)) return null;
+  return <Shell detail={detail} onClose={close} />;
+}
+
 function WorkbenchScreen({ theme, layout, params }: PluginScreenProps) {
-  const [page, setPage] = useState<PageKey>(asPage(params.page) ?? "overview");
-  const [pageParams, setPageParams] = useState<Record<string, string>>(params);
+  const [route, setRoute] = useState(() => routeFrom(params));
+  const [detail, setDetail] = useState<string | null>(null);
   const lastParams = useRef(params);
+  const [scope, setScope] = useState<string | null>(null);
 
   useEffect(() => {
     if (lastParams.current === params) return;
     lastParams.current = params;
-    const next = asPage(params.page);
-    if (next) {
-      setPage(next);
-      setPageParams(params);
-    }
+    setDetail(null);
+    setRoute(routeFrom(params));
   }, [params]);
 
-  const navigate = (next: PageKey, nextParams: Record<string, string> = {}) => {
-    setPage(next);
-    setPageParams(nextParams);
+  const navigate = (page: PageKey, next: Route["params"] = {}) => {
+    if (page === "issue" && next.id && route.page !== "issue" && !next.create) {
+      setDetail(next.id);
+      return;
+    }
+    setDetail(null);
+    setRoute({ page, params: next });
   };
-
-  useEffect(() => {
-    writeLastScreen({ page, ...pageParams });
-  }, [page, pageParams]);
 
   return (
     <WorkbenchProvider
       theme={theme}
       compact={layout.compact}
-      page={page}
-      params={pageParams}
+      page={route.page}
+      params={route.params}
       navigate={navigate}
     >
-      <Shell />
+      <ScopedShell detail={detail} previous={scope} setPrevious={setScope} restore={setRoute} close={() => setDetail(null)} />
     </WorkbenchProvider>
   );
 }
@@ -172,7 +169,7 @@ function WorkbenchSidebarRow({ currentScreen, openScreen, theme }: PluginSidebar
       onPress={() => {
         openScreen({
           screenId: SCREEN_ID,
-          params: open ? currentScreen.params : (readLastScreen() ?? { page: "overview" }),
+          params: { page: "resume" },
         });
       }}
     />

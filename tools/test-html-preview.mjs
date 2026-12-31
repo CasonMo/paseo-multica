@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { splitHtmlFences } from "../client/workbench/html-fence.ts";
-import { sanitizeCss } from "../client/workbench/html-preview.ts";
+import { splitHtmlFences } from "../client/platform/html-fence.ts";
+import { buildHtmlPreviewDocument, mountHtmlPreview, sanitizeCss } from "../client/platform/html-preview.ts";
 
 function htmlFenceCases() {
   const multiple = [
@@ -68,14 +68,15 @@ function htmlFenceCases() {
   ].join("\n");
   const nestedBackticksDoc = `${nestedBackticks}\n\`\`\`html\n<div>real</div>\n\`\`\``;
   assert.deepEqual(splitHtmlFences(nestedBackticksDoc), [
-    { kind: "markdown", text: nestedBackticks },
+    { kind: "markdownPreview", text: "```html\n<div>sample</div>\n```" },
+    { kind: "markdown", text: "\n```js\nconst sample = 1;\n```\n" },
     { kind: "html", source: "<div>real</div>" },
   ]);
 
   const nestedTilde = "~~~md\n```html\n<div>sample</div>\n```\n~~~\n";
   const nestedTildeDoc = `${nestedTilde}\n\`\`\`html\n<div>real</div>\n\`\`\``;
   assert.deepEqual(splitHtmlFences(nestedTildeDoc), [
-    { kind: "markdown", text: nestedTilde },
+    { kind: "markdownPreview", text: "```html\n<div>sample</div>\n```" },
     { kind: "html", source: "<div>real</div>" },
   ]);
 
@@ -87,6 +88,17 @@ function htmlFenceCases() {
 
   const wrongChar = "```html\n<div>x</div>\n~~~\n## tail";
   assert.deepEqual(splitHtmlFences(wrongChar), [{ kind: "markdown", text: wrongChar }]);
+
+  assert.deepEqual(splitHtmlFences("~~~HTML\n<p>Preview</p>\n~~~"), [{ kind: "html", source: "<p>Preview</p>" }]);
+  for (const language of ["markdown", "MD"]) {
+    const text = "## Heading\n\n**Bold**\n\n```js\nconst example = 1;\n```";
+    const wrapped = `~~~~${language}\n${text}\n~~~~`;
+    assert.deepEqual(splitHtmlFences(`before\n${wrapped}\nafter`), [
+      { kind: "markdown", text: "before" }, { kind: "markdownPreview", text }, { kind: "markdown", text: "after" },
+    ]);
+  }
+  const prose = "~~~markdown\n## Unclosed";
+  assert.deepEqual(splitHtmlFences(prose), [{ kind: "markdown", text: prose }]);
 }
 
 function cssSanitizeCases() {
@@ -146,6 +158,43 @@ function cssSanitizeCases() {
   assert.equal(sanitizeCss('content: "\\\\2014"'), 'content: "\\5c 2014"');
 }
 
+function previewDocumentCase() {
+  const block = { nodeType: 1, localName: "p", childNodes: [{ nodeType: 3, textContent: "Preview text" }] };
+  const passive = { nodeType: 1, localName: "script", childNodes: [{ nodeType: 3, textContent: "not part of the preview" }] };
+  const remoteImage = { nodeType: 1, localName: "img", attributes: [{ name: "src", value: "https://example.com/image.png" }] };
+  const template = { content: { childNodes: [block, passive, remoteImage] } };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: () => template } });
+  try {
+    const documentHtml = buildHtmlPreviewDocument("<p>Preview text</p>", { dark: false, foreground: "#123", background: "#fff" });
+    assert.match(documentHtml, /<p>Preview text<\/p>/);
+    assert.match(documentHtml, /script-src 'none'/);
+    assert.match(documentHtml, /default-src 'none'/);
+    assert.match(documentHtml, /connect-src 'none'/);
+    assert.doesNotMatch(documentHtml, /<script\b|not part of the preview|example\.com/);
+    const attributes = new Map();
+    const listeners = new Map();
+    const sizes = [];
+    const body = { scrollHeight: 120, getBoundingClientRect: () => ({ height: 125 }) };
+    const frame = {
+      style: {}, contentDocument: { body, defaultView: { getComputedStyle: () => ({ marginTop: "3", marginBottom: "2" }) } },
+      setAttribute: (name, value) => attributes.set(name, value), addEventListener: (type, listener) => listeners.set(type, listener),
+      removeEventListener: (type) => listeners.delete(type), remove: () => sizes.push("removed"),
+    };
+    const host = { ownerDocument: { createElement: () => frame }, appendChild: () => listeners.get("load")() };
+    const mounted = mountHtmlPreview(host, documentHtml, height => sizes.push(height));
+    assert.equal(attributes.get("sandbox"), "allow-same-origin");
+    assert.deepEqual(sizes, [130]);
+    mounted.dispose();
+    assert.equal(listeners.size, 0);
+    assert.deepEqual(sizes, [130, "removed"]);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "document", previous);
+    else delete globalThis.document;
+  }
+}
+
 htmlFenceCases();
 cssSanitizeCases();
+previewDocumentCase();
 console.log("html preview regression cases passed");

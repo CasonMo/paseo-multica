@@ -4,29 +4,44 @@ import http from "node:http";
 import * as D from "./demo-data.mjs";
 
 const port = Number(process.argv[2] ?? 4173);
-const inbox = D.inbox.map((i) => ({ ...i }));
+const notifications = [D.decision, ...D.inbox];
+let answered = false;
+const inbox = notifications.map((i) => ({ ...i }));
 
 const routes = [
+  [/^\/api\/config$/, () => ({ server_version: "demo", issue_blockers_supported: true })],
+  [/^\/api\/agent-task-snapshot$/, () => D.snapshot],
+  [/^\/api\/docs$/, () => ({ docs: [D.document], folders: [] })],
+  [/^\/api\/docs\/doc-demo$/, () => D.document],
+  [/^\/api\/docs\/doc-demo\/versions$/, () => [D.document]],
+  [/^\/api\/projects\/([^/]+)$/, match => D.projects.find(project => project.id === match[1])],
+  [/^\/api\/chat\/sessions\/([^/]+)\/messages\/page$/, () => ({ messages: D.sessionMessages, has_more: false })],
+  [/^\/api\/dashboard\/usage\/by-(agent|squad)$/, () => D.usageDaily.map(row => ({...row,agent_id:D.agents[0].id,squad_id:D.squads[0].id}))],
+  [/^\/api\/apps$/, () => ({ team: [], personal: [] })],
+  [/^\/api\/app-requests$/, () => ({ requests: [] })],
+
   [/^\/api\/me$/, () => D.me],
   [/^\/api\/workspaces$/, () => D.workspaces],
-  [/^\/api\/issue-statuses$/, () => ({ statuses: D.statuses })],
+  [/^\/api\/issue-statuses$/, () => ({ statuses: D.statuses.map(status => ({...status, is_system: true, parks_agent: false})) })],
+  [/^\/api\/properties$/, () => ({ properties: [] })],
+  [/^\/api\/quick-actions$/, () => ({ quick_actions: [] })],
   [/^\/api\/issues$/, () => ({ issues: D.issues, total: D.issues.length, created_by_user_id: D.me.id })],
   [/^\/api\/issues\/([^/]+)$/, (m) => D.issues.find((i) => i.id === m[1]) ?? D.issues[0]],
   [/^\/api\/issues\/([^/]+)\/children$/, () => ({ issues: [] })],
   [/^\/api\/issues\/([^/]+)\/labels$/, () => ({ labels: [D.labels[0]] })],
-  [/^\/api\/issues\/([^/]+)\/comments$/, () => ({ comments: D.comments })],
+  [/^\/api\/issues\/([^/]+)\/comments$/, match => ({ comments: match[1] === D.issues[0].id ? [...D.comments, { ...D.question, question_dismissed: answered }] : [] })],
   [/^\/api\/issues\/([^/]+)\/timeline$/, () => ({ timeline: D.timeline })],
   [/^\/api\/issues\/([^/]+)\/task-runs$/, () => ({ tasks: D.runs })],
   [/^\/api\/issues\/([^/]+)\/active-task$/, () => ({ tasks: D.runs.filter((r) => r.status === "running") })],
   [/^\/api\/issues\/([^/]+)\/usage$/, () => ({ cost_usd_ticks: 4_200_000, task_count: 3, terminal_task_count: 2, total_input_tokens: 275_000, total_output_tokens: 38_000, total_cache_read_tokens: 90_000, unreported_task_count: 0 })],
-  [/^\/api\/agents$/, () => ({ agents: D.agents, total: D.agents.length })],
+  [/^\/api\/agents$/, () => ({ agents: D.agents.map(agent => ({...agent, owner_id: D.me.id})), total: D.agents.length })],
   [/^\/api\/runtimes$/, () => ({ runtimes: D.runtimes })],
   [/^\/api\/projects$/, () => ({ projects: D.projects })],
   [/^\/api\/labels$/, () => ({ labels: D.labels, total: D.labels.length })],
   [/^\/api\/skills$/, () => ({ skills: D.skills })],
   [/^\/api\/squads$/, () => ({ squads: D.squads })],
   [/^\/api\/working-agents$/, () => ({ agents: [{ id: "agent-demo-2", name: D.agents[1].name, avatar_url: D.agents[1].avatar_url, running_task_count: 1, issue_ids: ["issue-demo-1"] }] })],
-  [/^\/api\/inbox$/, () => ({ items: inbox, total: inbox.length })],
+  [/^\/api\/inbox$/, () => ({ items: inbox.filter(entry => !entry.archived) })],
   [/^\/api\/inbox\/unread-count$/, () => ({ count: inbox.filter((i) => !i.read && !i.archived).length })],
   [/^\/api\/inbox\/archived$/, () => ({ items: [], total: 0 })],
   [/^\/api\/inbox\/snoozed$/, () => ({ items: [], total: 0 })],
@@ -56,6 +71,20 @@ const server = http.createServer((req, res) => {
       if (m) return send(fn(m));
     }
     return send({});
+  }
+  if (req.method === "POST" && url.pathname === "/api/issues/table/rows") {
+    req.resume();
+    return send({ rows: D.issues.map(issue => ({issue})), total: D.issues.length });
+  }
+  if (req.method === "POST" && /^\/api\/comments\/question-demo\/question-(answer|dismiss)$/.test(url.pathname)) {
+    req.resume();
+    answered = true;
+    inbox[0].archived = true;
+    return send({question:{...D.question, question_dismissed:true}});
+  }
+  if (req.method === "POST" && url.pathname === "/api/docs/doc-demo/collab-ticket") {
+    req.resume();
+    return send({ enabled: false });
   }
   if (req.method === "POST" && url.pathname === "/api/upload-file") {
     req.resume();

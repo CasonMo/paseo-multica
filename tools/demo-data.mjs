@@ -18,7 +18,7 @@ export const statuses = [
 ];
 export const agents = [
   { id: "agent-demo-1", name: "星尘·示例智能体", avatar_url: "emoji:🦄", status: "working", runtime_id: "rt-demo-1", runtime_bound: true, description: "虚构的需求分析智能体", archived_at: null },
-  { id: "agent-demo-2", name: "蓝鲸·示例智能体", avatar_url: "emoji:🐳", status: "idle", runtime_id: "rt-demo-1", runtime_bound: true, description: "虚构的实现智能体", archived_at: null },
+  { id: "agent-demo-2", owner_id: me.id, name: "蓝鲸·示例智能体", avatar_url: "emoji:🐳", status: "idle", runtime_id: "rt-demo-1", runtime_bound: true, description: "虚构的实现智能体", archived_at: null },
   { id: "agent-demo-3", name: "琥珀·示例智能体", avatar_url: "emoji:🦊", status: "idle", runtime_id: "rt-demo-2", runtime_bound: true, description: "虚构的评审智能体", archived_at: null },
   { id: "agent-demo-4", name: "青瓷·示例智能体", avatar_url: "emoji:🐨", status: "idle", runtime_id: null, runtime_bound: false, description: "虚构的测试智能体", archived_at: null },
 ];
@@ -31,8 +31,8 @@ export const members = [
   { id: "mem-demo-02", user_id: "usr-demo-0002", name: "示例协作者", email: "teammate@example.com", role: "member", avatar_url: null },
 ];
 export const projects = [
-  { id: "proj-demo-01", title: "示例项目·流程仓", description: "虚构项目", status: "active", issue_count: 12, done_count: 7, lead_id: "mem-demo-01", archived_at: null, due_date: null },
-  { id: "proj-demo-02", title: "示例项目·投放台", description: "虚构项目", status: "planned", issue_count: 4, done_count: 1, lead_id: "mem-demo-02", archived_at: null, due_date: null },
+  { id: "proj-demo-01", workspace_id: workspaces[0].id, title: "示例项目·流程仓", description: "虚构项目", status: "active", issue_count: 12, done_count: 7, lead_id: "mem-demo-01", archived_at: null, due_date: null },
+  { id: "proj-demo-02", workspace_id: workspaces[0].id, title: "示例项目·投放台", description: "虚构项目", status: "planned", issue_count: 4, done_count: 1, lead_id: "mem-demo-02", archived_at: null, due_date: null },
 ];
 export const issueTitles = [
   "示例需求：交接提示先流转 qa_passed",
@@ -56,9 +56,11 @@ export const issues = issueTitles.map((title, i) => ({
   status_category: catByIndex[i],
   priority: ["urgent", "high", "medium", "low", "none"][i % 5],
   assignee_type: i % 3 === 0 ? "agent" : "member",
-  assignee_id: i % 3 === 0 ? agents[i % 4].id : members[i % 2].id,
+  assignee_id: i % 3 === 0 ? agents[i % 4].id : members[i % 2].user_id,
   project_id: projects[i % 2].id,
   parent_issue_id: null,
+  start_date: iso((i + 2) * 24 * 60 * MIN).slice(0,10),
+  due_date: iso(-(i + 1) * 24 * 60 * MIN).slice(0,10),
   created_at: iso((i + 3) * 24 * 60 * MIN),
   updated_at: iso((i + 1) * 7 * MIN),
   label_ids: [],
@@ -66,7 +68,7 @@ export const issues = issueTitles.map((title, i) => ({
 export const runs = [
   { id: "task-demo-1", agent_id: "agent-demo-1", status: "completed", kind: "comment", started_at: iso(52 * MIN), completed_at: iso(49 * MIN), created_at: iso(52 * MIN), attempt: 1, result: { output: "虚构产出：已完成示例分析。" }, attribution: { source: "direct_human", initiator: { id: me.id, name: me.name }, evidence: { kind: "comment", ref_id: "cmt-demo-1" } }, usage: [{ provider: "anthropic", model: "claude-demo", input_tokens: 180000, output_tokens: 26000, cache_read_tokens: 90000 }] },
   { id: "task-demo-2", agent_id: "agent-demo-3", status: "completed", kind: "comment", started_at: iso(35 * MIN), completed_at: iso(33 * MIN), created_at: iso(35 * MIN), attempt: 1, result: { output: "虚构产出：评审通过。" }, attribution: { source: "direct_human", initiator: { id: me.id, name: me.name }, evidence: { kind: "comment", ref_id: "cmt-demo-3" } }, usage: [{ provider: "anthropic", model: "claude-demo", input_tokens: 95000, output_tokens: 12000 }] },
-  { id: "task-demo-3", agent_id: "agent-demo-2", status: "running", kind: "comment", started_at: iso(2 * MIN), completed_at: null, created_at: iso(2 * MIN), attempt: 1, attribution: { source: "direct_human", initiator: { id: me.id, name: me.name }, evidence: { kind: "comment", ref_id: "cmt-demo-2" } }, usage: [] },
+  { id: "task-demo-3", agent_id: "agent-demo-2", can_supplement: true, status: "running", kind: "comment", started_at: iso(2 * MIN), completed_at: null, created_at: iso(2 * MIN), attempt: 1, attribution: { source: "direct_human", initiator: { id: me.id, name: me.name }, evidence: { kind: "comment", ref_id: "cmt-demo-2" } }, usage: [] },
 ];
 export const comments = [
   { id: "cmt-demo-1", issue_id: "issue-demo-1", parent_id: null, author_type: "agent", author_id: "agent-demo-1", author_name: agents[0].name, source_task_id: "task-demo-1", resolved_at: null, created_at: iso(49 * MIN), content: "【示例分析】通过\n\n已按虚构门禁确认 4 项清单：`DEMO_ARCH` 与 `DEMO_SENIOR` 的步骤正文与检查项回读一致，无人工项。\n\n快照 `demo.py --check` 通过，86 个文件零差异。" },
@@ -121,4 +123,24 @@ export const relTime = (isoStr) => {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} 小时前`;
   return `${Math.round(h / 24)} 天前`;
+};
+
+export const snapshot = [
+  { ...runs[2], issue_id: issues[0].id, issue_identifier: issues[0].identifier, issue_title: issueTitles[0] },
+  { id: "run-demo-queued", agent_id: agents[0].id, status: "queued", issue_id: issues[5].id, issue_identifier: issues[5].identifier, issue_title: issueTitles[5], created_at: iso(4 * MIN) },
+  { id: "run-demo-failed", agent_id: agents[2].id, status: "failed", issue_id: issues[6].id, issue_identifier: issues[6].identifier, issue_title: issueTitles[6], created_at: iso(10 * MIN) },
+];
+export const question = {
+  id: "question-demo", issue_id: issues[0].id, author_type: "agent", author_id: agents[0].id, author_name: agents[0].name,
+  created_at: iso(MIN), content: "交接前需要确认流程。", parent_id: null,
+  question: { questions: [{ id: "handoff", title: "本次交接采用哪种方式？", type: "single",
+    options: [{ id: "review", label: "先完成检查，再交接", recommended: true }, { id: "hold", label: "暂缓交接" }] }] },
+};
+export const decision = {
+  ...inbox[0], id: "notification-demo", type: "agent_question", severity: "action_required", recipient_id: me.id,
+  details: { comment_id: question.id }, body: question.question.questions[0].title,
+};
+export const document = {
+  id: "doc-demo", workspace_id: workspaces[0].id, title: "示例交接指南", content: "## 验收清单\n\n- 检查工作区状态\n- 交接至下一阶段",
+  visibility: "workspace", revision: 1, folder_id: null, created_at: iso(20 * MIN), updated_at: iso(5 * MIN),
 };

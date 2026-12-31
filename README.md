@@ -1,151 +1,174 @@
 # Multica Workbench for Paseo
 
-A native Paseo plugin that recreates the Multica admin console inside Paseo: issues,
-knowledge-base docs, kanban, projects, team, chat, automation, workflows, labels, inbox and workspace
-settings — all talking directly to the Multica backend API. Works with the official
-cloud (`https://api.multica.ai`) and any self-hosted Multica server.
+A Paseo-native Multica engineering workbench: start with what needs a human decision,
+follow live agent runs, retry failures, find unfinished issues, then drill into projects, knowledge and
+team operations. It talks to the Multica HTTP API and WebSocket service through the Paseo
+daemon; the official cloud (`https://api.multica.ai`), self-hosted servers and — only
+when explicitly enabled on the host — a constrained local CLI control panel are supported.
 
 ## Features
 
-- **Overview** — workspace stats, usage & stability (7-day tokens / tasks / failure
-  reasons / average duration), recently updated issues, project progress, inbox preview
-  and agent roster in an equal-height two-column grid. A dismissible co-creation banner
-  links to GitHub issues / PRs; once dismissed it stays hidden across restarts.
-- **Issues** — six-column kanban with per-column pagination and server-side column
-  totals, plus a 36px list view; search, project filter and saved views (all / mine /
-  active / done / closed).
-- **Create with agent** — the New task dialog defaults to agent mode: pick an agent or
-  squad, describe the work, set project / priority / due date, attach files on
-  desktop/web, switch to manual, and keep the dialog open for another task.
-- **Issue detail** — breadcrumb + centered thread + collapsible attribute panel; status,
-  priority, assignee, project and label edits; parent/children blocks; threaded comments
-  with per-comment reply bands, `@` agent mentions and resolve toggles; per-comment
-  activity groups; a live "agent is responding" row under the triggering comment with
-  step text, elapsed time, run-log shortcut and a confirmed cancel action.
-- **Knowledge base** — workspace folder/doc tree with search, create, rename, move and
-  delete; Markdown read/edit mode with live preview and revision-conflict recovery;
-  version history with restore; anchored comment discussions with `@` agent mentions and
-  run status/cancel. Desktop/web starts a discussion from selected text; mobile replies,
-  resolves and reopens existing discussions. Editing is single-writer (official solo
-  mode), not realtime co-editing.
-- **HTML previews** — fenced code blocks tagged `html` in issue descriptions, issue
-  comments, doc comments, docs and version previews render as a card with **Preview** /
-  **Source** tabs on desktop/web. Previews follow the Paseo light/dark theme, collapse at
-  480px with **Expand all** / **Collapse** (collapsed previews do not scroll; expanded
-  previews use the measured height up to 4,000px and scroll inside the frame beyond that).
-  HTML is parsed inertly and reduced to a static subset (`style`, CSS variables, `input` /
-  `label` CSS toggles, basic inline SVG and `data:` images) inside a sandboxed frame with a
-  strict CSP, blocking scripts, event handlers, navigation, forms and external requests;
-  CSS escapes are decoded before filtering, and mention links in HTML segments are rewritten
-  for display. Previews over 200,000 characters, environments without a DOM or secure random
-  source, or frames that do not report a height within about one second fall back to plain
-  source; native clients keep the normal Markdown code block. Markdown segments around an
-  HTML card render independently, so reference-style link definitions and ordered-list
-  numbering do not continue across a card.
-- **Execution visibility** — right-panel execution log (cost / tokens / agent work),
-  run-history modal with per-agent bars and day-grouped table, and a searchable
-  per-run step log (offsets, durations, commands, outputs).
-- **Inbox** — fixed-height scrolling list, archive / snooze / delete, unread badge on the
-  Paseo sidebar entry; entering the inbox marks everything read automatically.
-- **Team / chat / automation / workflows / labels / projects** — full CRUD surfaces with
-  paginated, waterfall-loaded lists.
-- **Settings** — multiple server connections (keys stay daemon-side), workspace switching,
-  members & invitations, profile, access tokens, notification preferences, internal-route
-  toggle, and the embedded API explorer (the single entry point for interface debugging).
-- **Touch & soft keyboard** — on iPad / iPhone (native app and touch web) the chat, issue
-  reply, doc editor and settings surfaces lift their input area above the soft keyboard by the
-  measured keyboard height, so the composer and the row beneath it stay visible; a
-  bottom-pinned transcript stays pinned while the viewport shrinks. Desktop is unchanged.
+- **Workbench** — three-pane desktop layout, a single-column mobile flow and a compact
+  middle layout. **Decisions** groups personal requests by open issue, prioritizing
+  unanswered agent questions over follow-ups like mentions or sub-issue completions.
+  Closed issues, superseded assignments and plain unread messages do not count. **Active** preserves the actual queue, startup,
+  runtime or environment state on retries. **Failed** reconciles unresolved failure
+  notifications with visible run snapshots before applying the personal filter.
+  **Follow up** lists the remaining open issues, newest update first. The workbench
+  renders only nearby rows; search covers the entire loaded queue. The home screen caps
+  follow-up loading at 200 open summaries and shows a notice when truncated. List rows
+  support ↑↓ / J/K selection and `/` focuses search; handled items stay open with
+  **Next item / Close details** instead of jumping to another issue.
+- **Inbox** — the inbox, archive and snoozed tabs render only nearby rows. Search
+  still covers all returned notifications; the analytics preview shows up to 20.
+- **Issue operations** — list, board, table, timeline (Gantt) and swimlane views share
+  one filter/group/sort model. Create and edit scoped, saved and shared views. Open an
+  issue to manage its status, properties, quick actions,
+  parent/child and blocking relations, linked pull requests, labels, assignment, pinned
+  comments and comment/issue attachments. Servers without the table API fall back to
+  compatible list queries with client-side filtering.
+- **Issue execution and discussion** — bottom-docked comments, inline thread replies,
+  quotes, pins, agent `@`mentions, answer cards, stop, retry, reassign, supplement instructions, live task
+  steps, run history, costs and token usage. Discussion stays in the main pane; attributes
+  and execution logs share a collapsible side panel on wide layouts and a drawer on narrow
+  widths. Comments stay clipped before crossing RPC.
+  Question, reply and supplement drafts persist locally across reloads; jump controls sit
+  above the composer and never cover list actions.
+- **Projects** — progress, resources, activity, members, subscriptions, workflows,
+  project conversations and inspection runs.
+- **Chat** — agent conversations, search, pin/archive, queued messages, scheduled wake-up
+  and execution progress. Conversation drafts survive navigation.
+- **Knowledge base** — folder/document tree, search, move and reorder, visibility,
+  comments, version history and restore, selection-to-issue, draft recovery and
+  revision-conflict protection with explicit merge/save. Only changed, unmasked fields
+  are submitted. Use **More → Recover older draft** to review a pre-upgrade local draft
+  after confirming its origin. **Share and collaborate** checks server support and can
+  pull the current collaborative revision. Live character editing uses the Multica app.
+- **Team and automation** — agents (copy, access, model, skills, MCP enable/disable,
+  labels), squads, runtimes, skills and versions, automation triggers and delivery
+  history/replay, workflows, wake-ups and task environments. Environment variable values
+  remain daemon-side; the editor shows names only and preserves unedited values after a
+  conflict check. Avoid simultaneous edits from other clients: a full-map update
+  cannot atomically detect concurrent additions, deletions or changes to the same key.
+- **Insights** — agent, squad and project usage, cost, runtime and failure breakdowns,
+  plus daily charts; the overview also retains the workspace summary, inbox and
+  co-creation banner.
+- **Settings** — multiple connections, workspace selection, members/invitations, profile,
+  token listing/revocation, notification preferences for this workspace, app
+  integrations and approval, capability flags, the API explorer and optional local CLI
+  controls. A token is created on the Multica site rather than echoed through this UI.
+- **Discussion and document previews** — Markdown renders as formatted content, including
+  `md` and `markdown` fences. On desktop/web, fenced `html` shows a local, sandboxed
+  preview with a source toggle. Scripts and external requests are blocked. Large previews
+  can expand or scroll; unsupported or oversized source remains readable as code.
+- **Responsive accessibility** — light/dark themes, English/Chinese, keyboard avoidance,
+  44pt compact touch targets, visible keyboard focus rings, 150ms hover feedback and
+  reduced-motion support. Status tones are contrast-adjusted for text and icons in both
+  themes. Loading/empty/error/offline/permission states, preserved scroll and
+  search/drafts. Cache, subscriptions and drafts are isolated per connection/account/
+  workspace; invalidated queries discard stale responses and coalesce refreshes.
+  Create/edit forms prefer dropdowns for dates, timezones, times, schedules, models,
+  owners and colors, keeping free text for names, descriptions, prompts and custom values.
 
 ## Setup
 
-1. Install the plugin from the Paseo registry, or locally for development:
-   `paseo plugin add /path/to/paseo-multica`.
-2. Open **Multica → Settings → Connections**, add a server (default
-   `https://api.multica.ai`) and paste a personal access token created in Multica
-   (Settings → API tokens). The token is stored only in the daemon-side store
-   `~/.paseo/multica/connections.json` with mode `0600`; the UI shows a masked prefix.
-3. Pick a workspace. Everything else loads on demand.
+1. Install from the Paseo registry or locally with `paseo plugin add /path/to/paseo-multica`.
+2. Open **Multica → Settings → Connections**, add the official cloud or a self-hosted
+   API root and enter a personal access token created in Multica (Settings → API tokens).
+3. Pick a workspace. The connection is tested against `/api/me` and `/api/workspaces`
+   before a workspace is selected. Multiple connections keep separate keys and
+   internal-route settings. Changing the destination or account discards the old
+   workspace selection; test again to choose a new one. The store is `~/.paseo/multica/connections.json`, mode `0600`; source
+   files are never auto-overwritten when malformed. On first run without a store file,
+   the daemon can seed a connection from `MULTICA_API_TOKEN`, `MULTICA_BASE_URL`,
+   `MULTICA_WORKSPACE_ID` and `MULTICA_WORKSPACE_SLUG`; see `OVERVIEW.md` for details.
 
 ## Usage examples
 
-- Browse the kanban, open an issue, reply with `@<agent-name>` to dispatch work, and watch
-  the live response row and run log update.
-- Use **New task → Create with agent** to hand a prompt to an agent or squad. The plugin
-  uploads desktop/web attachments to the configured Multica server before creating the
-  issue, and reports the work in the inbox when the agent finishes.
-- Debug any backend endpoint in **Settings → API debugging**: pick a route, edit path /
-  query / body JSON (for example `{"limit": 1}`), send, and inspect status, duration and
-  the response JSON.
-- Open **Knowledge base → New doc**, write Markdown with the live preview, then select a
-  sentence in read mode and start a comment with `@<agent-name>` to have an agent answer
-  or update the doc.
-- Write a fenced code block tagged `html` in an issue description, comment or doc; switch
-  between **Preview** and **Source** on the card, and use **Expand all** / **Collapse** when
-  the rendered snippet is taller than 480px. Keep reference-style link definitions and
-  ordered-list numbering inside the same Markdown segment before or after the card.
-- Switch between several Multica servers (official cloud + self-hosted) from the workspace
-  picker; each connection keeps its own key, workspace and internal-route preference.
+- Open **Workbench**, select an agent question, choose an option, add context and submit
+  the answer. Select a running or failed task to open its issue detail with execution logs
+  in the details panel.
+- Select **Follow up** for issues assigned to you or your agents. Switch to **Workspace**
+  to include other assignees and unassigned issues. Select an issue to open its discussion.
+- Use **Issues** to switch between list, board, table, timeline and swimlane views.
+  Filter, group, save or share a view. Open an issue to edit it.
+- Use **New task** with an agent or squad for an agent-created issue with optional
+  attachments on desktop/web.
+- In **Knowledge base**, edit Markdown with preview, recover drafts, compare a version
+  conflict and explicitly merge. Use **Share and collaborate** for the official app when
+  needed.
+- In **Settings → App integrations** review app requests; **API debugging** exposes
+  whitelisted routes with read requests direct and writes requiring confirmation.
+- In **Settings → Local runtime**, opt in before checking or changing the host CLI
+  daemon. Nothing is installed or auto-updated by the plugin.
 
 ## Internationalization
 
-The UI follows the Paseo app language (English / 中文) by default. A plugin-level override
-in **Settings → Language** (Follow Paseo / English / 中文, persisted locally) lets you pin
-either language regardless of the host setting. All strings live in a bilingual
-catalog (`tools/i18n-zh.json` + `tools/i18n-en.json`, 900+ keys) compiled into
-`client/workbench/i18n-resources.ts` by `node tools/i18n-build.mjs`; call sites use `t()`
-from `client/workbench/i18n.ts`, and persistent registrations (command center, settings
-screen titles) use SDK `PluginMessage`s so the host resolves them in the presenting
-language. The current locale is shown in Settings. Regenerate media per locale with
+The UI follows Paseo's language by default and can be pinned in Settings (Follow Paseo /
+English / 中文). All UI strings live in `tools/i18n-zh.json` and
+`tools/i18n-en.json`, compiled to `client/i18n/i18n-resources.ts` by
+`node tools/i18n-build.mjs`; call sites use `t()` from `client/i18n/i18n.ts`.
+The build checks key parity and matching placeholders. Regenerate media per locale with
 `node tools/render-media.mjs en|zh`.
 
 ## Media & provenance
 
 Listing screenshots and the icon are **synthetic renderings built from fictional seed
-data** (`tools/demo-data.mjs`), not captures of any real workspace:
+data** in `tools/demo-data.mjs`, not captures of a real workspace:
 
 ```bash
-node tools/render-media.mjs en              # writes assets/screenshots/en/*.svg + assets/icon.svg
-node tools/render-media.mjs zh              # writes assets/screenshots/zh/*.svg
-rsvg-convert -w 1600 -h 900 assets/screenshots/en/overview.svg -o assets/screenshots/en/overview.png
-rsvg-convert -w 256 -h 256 assets/icon.svg -o assets/icon.png
+node tools/render-media.mjs en
+node tools/render-media.mjs zh
+for locale in en zh; do
+  for image in assets/screenshots/$locale/*.svg; do
+    rsvg-convert -w 1600 -h 900 "$image" -o "${image%.svg}.png"
+  done
+done
 ```
 
-`node tools/demo-server.mjs` serves the same seed data as a local Multica-compatible API
-for hands-on demos; point a throwaway connection at `http://127.0.0.1:4173`, then delete
-that connection and stop the server when done. No real names, IDs, tokens or hostnames
-appear in any committed asset.
+`node tools/demo-server.mjs` serves the same fictional data as a local API for demos.
+Any connection used for that demo is disposable and should be removed afterwards.
 
 ## Security & data flow
 
-- Reads by default; every mutation hangs off an explicit user gesture, destructive ones
-  behind a confirmation dialog.
-- All HTTP requests are issued by the daemon to the configured Multica base URL only.
-  No telemetry, no hidden network calls, no dynamic code evaluation.
-- HTML previews render in a sandboxed iframe (`sandbox="allow-scripts"`, no same-origin)
-  with a strict CSP at the top of the document. Raw HTML is parsed inertly through a
-  detached `<template>` and reduced to a static allowlist; CSS escapes are decoded before
-  scanning so `\75 rl()`-style bypasses are stripped, scripts, event handlers, links, forms
-  and external resources are dropped, and the only script is a nonce-bound height reporter
-  whose message source and clamped height are verified by the parent. The strict CSP stays
-  as the fallback boundary if a CSS path is ever missed.
-- Issue-insight polling clips each comment to 20,000 characters and all comments together
-  to about 500,000 characters before crossing RPC, so 11k–13k-character confirmation cards
-  stay complete while the worst-case 200-comment response stays bounded. The 20,000-character
-  per-comment cap is tighter than the 200,000-character HTML preview limit
-  (`HTML_PREVIEW_MAX_SOURCE`): HTML blocks inside comments must fit within the comment clip,
-  while issue descriptions and docs rely on the preview limit.
-- Credentials never reach the client bundle, logs, or documentation.
-- See `OVERVIEW.md` for the full capability / permission / data-access description and
-  `AGENTS.md` for contributor and release rules.
+- Reads are the default. Mutations require an explicit gesture; destructive actions and
+  API-explorer writes require visible confirmation.
+- HTTP is issued only by the Paseo daemon to the configured base URL. Redirects are
+  rejected, paths are validated against a route allowlist, and credentials, secret fields,
+  webhook paths and sensitive headers are redacted from responses. The client receives
+  only a masked key prefix. Changing a connection destination requires a new key.
+  An explicitly confirmed collaboration check discards the short-lived ticket at the
+  daemon. The client receives only an availability status.
+- Searching for skills passes the search text through Multica to ClawHub. On confirmed
+  import or re-sync, Multica may fetch content from GitHub, skills.sh or ClawHub. The
+  plugin does not send its credentials directly to those services.
+- The daemon also opens the server's `/ws` connection for realtime events. Authentication
+  happens daemon-side; events are validated and checked against the selected workspace
+  and user before they invalidate a query. If WebSocket is unavailable the UI polls.
+- Optional local CLI controls are off by default, act on the daemon host only, use fixed
+  command/argument lists, require explicit opt-in, matching server/account/workspace and
+  `daemon.manage` permission, and confirm state changes. They never run arbitrary shell
+  commands or install/upgrade software.
+- No telemetry, hidden network calls or dynamic code execution. External links open in
+  the system browser only on click.
+- See `OVERVIEW.md` for data flows, permissions, settings and limitations, and
+  `CAPABILITIES.md` for the official-version feature matrix.
 
 ## Development
 
+Requires Node.js 24 (or the version supported by the pinned Paseo toolchain).
+
 ```bash
-npm install
+npm ci --ignore-scripts
 npm run typecheck
 npm run lint
+npm test
 ```
+
+The test command runs all `tools/test-*.mjs` suites: cache/refresh, navigation,
+transport safety, WebSocket subscription, CLI permissions, RPC integration, storage,
+issue views/detail/fields, projects, docs and workbench queue logic. They use synthetic
+fixtures only. No real server or account is required.
 
 ## License
 

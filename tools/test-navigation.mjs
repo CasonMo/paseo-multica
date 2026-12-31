@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { routeFrom, locationFor, screenKey } from "../client/app/navigation.ts";
+assert.equal(routeFrom({}).page, "home");
+assert.equal(routeFrom({page:"constructor"}).page, "home");
+assert.equal(routeFrom({page:"automation"}).page, "autopilot");
+assert.equal(routeFrom({page:"issue",id:"../sample"}).page, "issues");
+assert.deepEqual(locationFor(routeFrom({page:"docs",id:"example",edit:"1",unknown:"discard"})),{page:"docs",id:"example"});
+assert.notEqual(screenKey("demo-one"), screenKey("demo-two"));
+assert.deepEqual(locationFor(routeFrom({page:"resume"})), {page:"home"});
+assert.equal(routeFrom({page:"settings",tab:"unknown"}).params.tab, undefined);
+assert.equal(routeFrom({page:"settings",tab:"fields"}).params.tab, "fields");
+console.log("navigation passed");

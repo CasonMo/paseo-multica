@@ -5,13 +5,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as D from "./demo-data.mjs";
+import "./resolve-ts.mjs";
+
+const { buildQueue } = await import("../client/features/workbench/queue.ts");
 
 const LOCALE = process.argv[2] === "en" ? "en" : "zh";
 const L = (zh, en) => (LOCALE === "en" ? en : zh);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = path.join(root, "assets", "screenshots", LOCALE);
 fs.mkdirSync(outDir, { recursive: true });
-const logoFull = fs.readFileSync(path.join(root, "client", "workbench", "Logo.tsx"), "utf8").match(/`(<svg[\s\S]*?<\/svg>)`/)[1];
+const logoFull = fs.readFileSync(path.join(root, "client", "ui", "Logo.tsx"), "utf8").match(/`(<svg[\s\S]*?<\/svg>)`/)[1];
 const logoInner = logoFull.replace(/<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
 
 const TITLES_EN = [
@@ -31,8 +34,6 @@ const AGENT_NAMES_EN = ["Stardust·Demo Agent", "Bluewhale·Demo Agent", "Amber�
 const agentName = (i) => (LOCALE === "en" ? AGENT_NAMES_EN[i] : D.agents[i].name);
 const PROJECTS_EN = ["Demo Project·Flow Repo", "Demo Project·Ads Console"];
 const projectName = (i) => (LOCALE === "en" ? PROJECTS_EN[i] : D.projects[i].title);
-const RUNTIMES_EN = ["Demo Runtime·A", "Demo Runtime·B"];
-const runtimeName = (i) => (LOCALE === "en" ? RUNTIMES_EN[i] : D.runtimes[i].custom_name);
 const STATUS_EN = { backlog: "Backlog", todo: "Todo", in_progress: "In progress", in_review: "In review", done: "Done", closed: "Closed" };
 const statusName = (cat) => (LOCALE === "en" ? STATUS_EN[cat] : D.statuses.find((s) => s.category === cat)?.name);
 const relTime = (isoStr) => {
@@ -82,8 +83,6 @@ const avatar = (x, y, size, seedChar, pairIdx) => {
 };
 const dot = (x, y, color) => circle(x, y, 4, { fill: color });
 const bell = (x, y, color = C.faint) => `<path d="M${x} ${y + 8} q0 -6 5 -6 q5 0 5 6 l1.5 3 h-13 z" fill="none" stroke="${color}" stroke-width="1.4"/><path d="M${x + 3.5} ${y + 12.5} q1.5 2 3 0" fill="none" stroke="${color}" stroke-width="1.4"/>`;
-const commentIcon = (x, y, color = C.faint) => `<path d="M${x} ${y} h12 v8 h-7 l-3 3 v-3 h-2 z" fill="none" stroke="${color}" stroke-width="1.4"/>`;
-const warn = (x, y, color = C.warning) => `<path d="M${x + 6} ${y} l6 11 h-12 z" fill="none" stroke="${color}" stroke-width="1.4"/><line x1="${x + 6}" y1="${y + 4}" x2="${x + 6}" y2="${y + 7.5}" stroke="${color}" stroke-width="1.4"/>`;
 const spinner = (x, y, color = C.brand) => `<path d="M${x + 7} ${y} a7 7 0 1 1 -7 7" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round"/>`;
 const chevron = (x, y, color = C.faint) => `<path d="M${x} ${y} l4 4 l-4 4" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/>`;
 const btn = (x, y, label, o = {}) => {
@@ -92,7 +91,6 @@ const btn = (x, y, label, o = {}) => {
   return { svg: rect(x, y, w, 30, { r: 8, fill: o.primary ? C.fg : C.card, stroke: o.primary ? undefined : C.border }) + text(x + 12, y + 19.5, label, { size, fill: o.primary ? C.canvas : C.muted, weight: 500 }), w };
 };
 
-const RAIL_ITEMS = ["overview", "issues", "docs", "projects", "team", "chat", "autopilot", "workflows", "labels"];
 const railIcon = (key, x, y, color) => {
   const s = { fill: "none", stroke: color, sw: 1.5 };
   switch (key) {
@@ -107,35 +105,33 @@ const railIcon = (key, x, y, color) => {
     default: return `<path d="M${x} ${y + 2} h8 l6 6 l-8 8 l-6 -6 z" fill="none" stroke="${color}" stroke-width="1.5"/>` + circle(x + 4, y + 6, 1.2, { fill: color });
   }
 };
-const rail = (active) => {
-  let s = rect(0, 0, 48, H, { fill: C.shell }) + line(48, 0, 48, H, C.border);
-  RAIL_ITEMS.forEach((key, i) => {
-    const y = 14 + i * 44;
-    if (key === active) s += rect(6, y - 6, 36, 36, { r: 10, fill: C.fillStrong });
-    s += railIcon(key, 16, y + 2, key === active ? C.brand : C.faint);
+const sidebar = (active) => {
+  let panel = rect(0, 0, 244, H, { fill: C.shell }) + line(244, 0, 244, H, C.border);
+  panel += `<g transform="translate(20,17) scale(${28 / 512})">${logoInner}</g>` + text(60, 37, "Multica", { size: 17, weight: 700 });
+  panel += rect(12, 62, 220, 40, { fill: C.fill, r: 9 }) + avatar(22, 70, 24, L("示", "D"), 3);
+  panel += text(56, 87, L(D.workspaces[0].name, "Demo Workspace"), { weight: 600 }) + chevron(210, 78);
+  const entries = [
+    ["home", "工作台", "Workbench", "overview"], ["inbox", "收件箱", "Inbox"], ["mine", "我的工作", "My work", "team"],
+    ["", "工作区", "Workspace"], ["issues", "任务", "Issues"], ["projects", "项目", "Projects"],
+    ["docs", "知识库", "Knowledge base"], ["chat", "聊天", "Chat"],
+    ["", "团队", "Team"], ["agents", "智能体", "Agents", "autopilot"], ["team", "小队", "Squads"],
+    ["runtimes", "运行时", "Runtimes", "projects"], ["skills", "技能", "Skills", "overview"],
+    ["", "管理", "Manage"], ["automation", "自动化", "Automation", "autopilot"], ["workflows", "工作流", "Workflows"],
+    ["labels", "标签", "Labels"], ["overview", "统计分析", "Analytics"], ["settings", "设置", "Settings", "workflows"],
+  ];
+  entries.forEach(([key, zh, en, icon], index) => {
+    const top = 117 + index * 39;
+    const tint = key === active ? C.brand : C.muted;
+    if (!key) {
+      panel += text(24, top + 25, L(zh, en.toUpperCase()), { size: 11, weight: 600, fill: C.faint });
+      return;
+    }
+    if (key === active) panel += rect(12, top, 220, 36, { r: 8, fill: C.fill });
+    panel += key === "inbox" ? bell(27, top + 10, tint) : railIcon(icon ?? key, 25, top + 10, tint);
+    panel += text(55, top + 23, L(zh, en), { fill: tint, size: 14, weight: key === active ? 700 : 500 });
+    if (key === "inbox") panel += chip(196, top + 8, [D.decision, ...D.inbox].filter(item => !item.read).length, { fg: C.brand });
   });
-  s += circle(24, H - 62, 8, { stroke: C.faint, sw: 1.5 }) + circle(24, H - 62, 2.5, { fill: C.faint });
-  s += circle(24, H - 26, 9, { fill: C.fill }) + text(24, H - 22, L("演", "D"), { size: 10, fill: C.muted, anchor: "middle" });
-  return s;
-};
-const sidebar = (activeNav) => {
-  let s = rect(48, 0, 224, H, { fill: C.shell }) + line(272, 0, 272, H, C.border);
-  s += rect(60, 14, 200, 34, { r: 8, fill: C.fill }) + text(72, 35, L("示例工作区", "Demo Workspace"), { size: 13, weight: 600 }) + chevron(244, 27);
-  s += bell(66, 62, C.muted) + text(88, 74, L("收件箱", "Inbox"), { size: 13, fill: C.muted });
-  s += chip(214, 60, "3", { bg: C.brand, fg: "#111111", size: 10 });
-  s += text(64, 108, L("视图", "Views"), { size: 11, fill: C.faint, weight: 600 });
-  const views = [[L("全部任务", "All issues"), "10"], [L("我的工作", "My work"), "4"], [L("执行中", "Active"), "2"], [L("已完成", "Done"), "2"], [L("已取消", "Closed"), "1"]];
-  views.forEach(([label, count], i) => {
-    const y = 122 + i * 30;
-    if (label === activeNav) s += rect(58, y - 4, 204, 28, { r: 8, fill: C.fillStrong });
-    s += text(70, y + 14, label, { size: 13, fill: label === activeNav ? C.fg : C.muted }) + text(250, y + 14, count, { size: 11, fill: C.faint, anchor: "end" });
-  });
-  s += text(64, 292, L("项目", "Projects"), { size: 11, fill: C.faint, weight: 600 });
-  D.projects.forEach((p, i) => {
-    const y = 306 + i * 30;
-    s += circle(74, y + 10, 3, { fill: i === 0 ? C.brand : C.faint }) + text(86, y + 14, fit(projectName(i), 160, 13), { size: 13, fill: C.muted });
-  });
-  return s;
+  return panel;
 };
 const statusColor = (cat) => D.statuses.find((s) => s.category === cat)?.color ?? C.faint;
 const prioMark = (x, y, prio) => {
@@ -147,131 +143,89 @@ const prioMark = (x, y, prio) => {
 };
 const wrap = (body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${defs.join("")}</defs>${rect(0, 0, W, H, { fill: C.canvas })}${body}</svg>`;
 
-const overview = () => {
+const workbench = () => {
   defs.length = 0; gradSeq = 0;
-  let s = rail("overview");
-  const x = 66, mw = W - x - 18;
-  s += rect(x, 16, mw, 36, { r: 8, fill: C.fill, stroke: C.border });
-  s += rect(x, 16, 3, 36, { fill: C.brand });
-  const sx = x + 22, sy = 34;
-  s += `<path d="M${sx} ${sy - 7} L${sx + 2} ${sy - 2} L${sx + 7} ${sy} L${sx + 2} ${sy + 2} L${sx} ${sy + 7} L${sx - 2} ${sy + 2} L${sx - 7} ${sy} L${sx - 2} ${sy - 2} Z" fill="${C.brand}"/>`;
-  const coTitle = L("开源共创", "Open source, built together");
-  const coHint = L(" · Multica 因你而更好。发现问题或有新想法？欢迎提 Issue、提 PR。", " · Multica gets better with you. Found a bug or have an idea? Open an issue or send a PR.");
-  s += text(x + 38, 38, coTitle, { size: 12, weight: 700, fill: C.brand });
-  s += text(x + 38 + tw(coTitle, 12), 38, coHint, { size: 12 });
-  const coBtn = (bx, label) => {
-    const w = tw(label, 11) + 16;
-    return rect(bx, 21, w, 26, { r: 6, fill: C.card, stroke: C.border }) + text(bx + 8, 38, label, { size: 11, weight: 600, fill: C.brand });
-  };
-  const prLabel = L("提 PR", "Open PR"), issueLabel = L("提 Issue", "Open issue");
-  const prX = x + mw - 40 - (tw(prLabel, 11) + 16);
-  s += coBtn(prX - 8 - (tw(issueLabel, 11) + 16), issueLabel) + coBtn(prX, prLabel);
-  s += text(x + mw - 20, 38, "✕", { size: 12, fill: C.faint, anchor: "middle" });
-  s += card(x, 66, mw, 148);
-  s += `<g transform="translate(${x + 20},84) scale(${44 / 512})">${logoInner}</g>`;
-  s += text(x + 78, 103, L("下午好，演示用户", "Good afternoon, Demo User"), { size: 19, weight: 700 });
-  s += text(x + 78, 124, L("这里汇总了工作区的需求流转、收件箱与智能体状态。上次同步 刚刚。", "Workspace issue flow, inbox and agent status at a glance. Last sync just now."), { size: 12.5, fill: C.muted });
-  let bx = x + 20;
-  for (const [label, primary] of [[L("新建需求", "New issue"), true], [L("团队", "Team"), false]]) {
-    const b = btn(bx, 144, label, { primary });
-    s += b.svg; bx += b.w + 8;
-  }
-  const metrics = [[L("需求总数", "Total issues"), String(D.issues.length)], [L("进行中", "In progress"), String(D.issues.filter((i) => i.status_category === "in_progress").length)], [L("未读通知", "Unread"), String(D.inbox.filter((i) => !i.read).length)], [L("在线运行时", "Runtimes online"), "1/2"]];
-  metrics.forEach(([label, value], i) => {
-    const mx = x + i * (mw / 4);
-    if (i > 0) s += line(mx, 178, mx, 214, C.border);
-    s += text(mx + 16, 194, label, { size: 11, fill: C.faint }) + text(mx + 16, 210, value, { size: 17, weight: 700 });
+  let body = sidebar("home");
+  const question = D.question.question.questions[0];
+  const headings = [L("待我决策", "Decisions"), L("执行中", "In flight"), L("运行异常", "Failed"), L("待跟进", "Follow up")];
+  const colors = [C.brand, C.success, C.danger, C.warning];
+  const queue = buildQueue([D.decision, ...D.inbox], D.snapshot, D.agents.map(agent => ({ ...agent, owner_id: D.me.id })),
+    D.me.id, true, { statuses: D.statuses, issues: D.issues });
+  const items = [queue.decisions, queue.active, queue.failed, queue.followUp];
+  body += text(269, 38, L("工作台", "Workbench"), { size: 20, weight: 700 }) + chip(391, 22, L("实时同步", "Live"), { fg: C.success });
+  body += btn(1465, 17, L("＋ 新建任务", "+ New issue"), { primary: true }).svg;
+  body += line(245, 64, W, 64) + line(655, 64, 655, H);
+  body += btn(265, 84, L("我的工作", "My work"), { primary: true }).svg + btn(358, 84, L("工作区", "Workspace")).svg;
+  body += rect(265, 233, 370, 40, { r: 9, stroke: C.line }) + text(282, 258, L("按编号、标题或负责人搜索", "Search by ID, title or assignee"), { fill: C.faint });
+  let top = 305;
+  items.forEach((group, section) => {
+    const left = 265 + section % 2 * 189;
+    const row = 129 + Math.floor(section / 2) * 50;
+    const tint = colors[section];
+    body += card(left, row, 181, 44) + dot(left + 16, row + 22, tint);
+    body += text(left + 31, row + 27, headings[section], { fill: C.muted });
+    body += text(left + 166, row + 29, group.length, { size: 19, weight: 700, anchor: "end" });
+    body += text(268, top, headings[section] + "   " + group.length, { size: 13, fill: C.muted, weight: 600 });
+    top += 14;
+    group.forEach(item => {
+      if (top + 74 > H) return;
+      const index = D.issues.findIndex(issue => issue.id === item.issueId);
+      const actor = D.agents.findIndex(agent => agent.name === item.info);
+      const state = [L("智能体提问", "Agent question"), item.status === "queued" ? L("排队中", "Queued") : L("执行中", "Running"),
+        L("执行失败", "Failed"), statusName(D.catByIndex[index])][section];
+      const info = section === 0 ? L(question.title, "How should we handle this handoff?") : actor < 0 ? L(D.me.name, "Demo User") : agentName(actor);
+      if (section === 0) body += rect(261, top, 378, 81, { fill: C.fill, stroke: C.border, r: 10 });
+      body += text(277, top + 20, state, { size: 12, fill: tint, weight: 600 });
+      body += text(405, top + 20, item.identifier, { size: 11, mono: true, fill: C.faint });
+      body += text(620, top + 20, relTime(item.time), { size: 11, fill: C.faint, anchor: "end" });
+      body += text(277, top + 44, fit(titleOf(index), 345, 14), { weight: 600, size: 14 });
+      body += text(277, top + 66, info, { fill: C.faint, size: 12 });
+      top += 87;
+    });
+    top += 23;
   });
-  s += line(x, 178, x + mw, 178, C.border);
-  s += card(x, 228, mw, 152);
-  s += text(x + 16, 252, L("用量与稳定性", "Usage & stability"), { size: 14, weight: 600 }) + text(x + mw - 16, 252, L("刷新", "Refresh"), { size: 12, fill: C.faint, anchor: "end" });
-  const tokens = D.usageDaily.reduce((t, d) => t + d.input_tokens + d.output_tokens + d.cache_read_tokens, 0);
-  const tasks = D.usageDaily.reduce((t, d) => t + d.task_count, 0);
-  const fails = D.failuresDaily.reduce((t, d) => t + d.task_count, 0);
-  const stats = [["Tokens", `${(tokens / 1e6).toFixed(1)}M`], [L("任务数", "Tasks"), String(tasks)], [L("失败任务", "Failed tasks"), String(fails)], [L("平均耗时", "Avg duration"), L("1 分钟", "1 min")]];
-  stats.forEach(([label, value], i) => {
-    const sx2 = x + 16 + i * 200;
-    s += rect(sx2, 264, 188, 62, { r: 10, fill: C.canvas, stroke: C.border });
-    s += text(sx2 + 12, 284, label, { size: 11, fill: C.faint }) + text(sx2 + 12, 310, value, { size: 18, weight: 700, fill: i === 2 ? C.danger : C.fg });
+  body += text(686, 102, D.issues[0].identifier, { size: 13, mono: true, fill: C.faint });
+  body += text(1566, 104, "⤢     ×", { anchor: "end", size: 18, fill: C.muted });
+  body += text(686, 145, titleOf(0), { size: 22, weight: 700 });
+  body += chip(686, 164, statusName(D.catByIndex[0]), { fg: C.info, size: 12 }) + chip(800, 164, agentName(0), { size: 12 }) + chip(980, 164, projectName(0), { size: 12 });
+  body += card(685, 215, 885, 264) + avatar(710, 236, 28, agentName(0)[0], 0);
+  body += text(750, 255, agentName(0), { size: 14, weight: 600 }) + chip(1394, 238, L("等待你的回复", "Awaiting your reply"), { fg: C.warning });
+  body += text(710, 301, L(question.title, "How should we handle this handoff?"), { size: 17, weight: 700 });
+  question.options.forEach((option, index) => {
+    const row = 320 + index * 47;
+    body += rect(710, row, 835, 39, { r: 8, stroke: C.line }) + circle(732, row + 20, 6, { stroke: C.faint });
+    body += text(752, row + 25, L(option.label, index ? "Hold this handoff" : "Complete the checks, then hand off"), { size: 14 });
+    if (option.recommended) body += chip(1435, row + 10, L("推荐", "Recommended"), { fg: C.success });
   });
-  const maxDay = Math.max(...D.usageDaily.map((d) => d.input_tokens + d.output_tokens));
-  D.usageDaily.forEach((d, i) => {
-    const h = 8 + 34 * ((d.input_tokens + d.output_tokens) / maxDay);
-    s += rect(x + 830 + i * 40, 320 - h, 30, h, { r: 3, fill: C.brand, opacity: 0.85 });
-    s += text(x + 845 + i * 40, 334, d.date.slice(5), { size: 9, fill: C.faint, anchor: "middle" });
-  });
-  ["demo_provider_timeout", "demo_unknown", "demo_auth"].forEach((reason, i) => {
-    const y = 270 + i * 22;
-    s += warn(x + 1130, y, C.warning) + text(x + 1150, y + 10, reason, { size: 10.5, fill: C.muted, mono: true });
-    s += chip(x + mw - 60, y - 4, L(`${[30, 10, 5][i]} 次`, `${[30, 10, 5][i]}×`), { bg: "rgba(227,179,65,0.15)", fg: C.warning, size: 10 });
-  });
-  const gy = 394, lw = 900, rx = x + lw + 14, rw = mw - lw - 14;
-  s += card(x, gy, lw, 339);
-  s += text(x + 16, gy + 26, L("最近更新的需求", "Recently updated issues"), { size: 14, weight: 600 }) + text(x + lw - 16, gy + 26, L("全部 ›", "All ›"), { size: 12, fill: C.brand, anchor: "end" });
-  D.issues.slice(0, 7).forEach((issue, i) => {
-    const y = gy + 44 + i * 41;
-    if (i > 0) s += line(x + 14, y - 6, x + lw - 14, y - 6, C.line);
-    s += dot(x + 24, y + 12, statusColor(issue.status_category));
-    s += text(x + 40, y + 16, issue.identifier, { size: 11.5, fill: C.faint, mono: true });
-    s += text(x + 110, y + 16, fit(titleOf(i), lw - 220, 13), { size: 13 });
-    s += text(x + lw - 16, y + 16, relTime(issue.updated_at), { size: 11, fill: C.faint, anchor: "end" });
-  });
-  s += card(x, gy + 353, lw, 132);
-  s += text(x + 16, gy + 379, L("项目进展", "Project progress"), { size: 14, weight: 600 }) + text(x + lw - 16, gy + 379, L("全部 ›", "All ›"), { size: 12, fill: C.brand, anchor: "end" });
-  D.projects.forEach((p, i) => {
-    const y = gy + 399 + i * 46;
-    s += text(x + 16, y + 12, projectName(i), { size: 13, weight: 600 }) + text(x + lw - 16, y + 12, `${p.done_count}/${p.issue_count}`, { size: 11, fill: C.faint, anchor: "end" });
-    s += rect(x + 16, y + 20, lw - 32, 6, { r: 3, fill: C.fill });
-    s += rect(x + 16, y + 20, (lw - 32) * (p.done_count / p.issue_count), 6, { r: 3, fill: i === 0 ? C.brand : C.success });
-  });
-  s += card(rx, gy, rw, 276);
-  s += text(rx + 16, gy + 26, L("收件箱", "Inbox"), { size: 14, weight: 600 });
-  s += chip(rx + 70, gy + 12, L("3 未读", "3 unread"), { bg: "rgba(122,162,247,0.15)", fg: C.brand, size: 10 });
-  s += text(rx + rw - 16, gy + 26, L("全部已读", "Mark all read"), { size: 12, fill: C.muted, anchor: "end" });
-  const inboxBodies = [
-    L("虚构评论：下一步要做什么？", "Fictional comment: what next?"),
-    L("负责人变更为 星尘·示例智能体", "Assignee changed to Stardust·Demo Agent"),
-    L("状态变更为 审核中", "Status changed to In review"),
-    L("虚构失败原因：demo_provider_timeout", "Fictional failure: demo_provider_timeout"),
-  ];
-  D.inbox.slice(0, 4).forEach((item, i) => {
-    const y = gy + 44 + i * 50;
-    if (i > 0) s += line(rx + 14, y - 6, rx + rw - 14, y - 6, C.line);
-    s += item.type === "new_comment" ? commentIcon(rx + 18, y + 4, C.brand) : bell(rx + 18, y + 2, item.severity === "warning" ? C.warning : C.faint);
-    s += text(rx + 42, y + 12, fit(titleOf(D.issues.findIndex((q) => q.id === item.issue_id)), rw - 120, 12.5), { size: 12.5, weight: item.read ? 400 : 600 });
-    s += text(rx + 42, y + 27, fit(inboxBodies[i], rw - 120, 11.5), { size: 11.5, fill: C.faint });
-    s += text(rx + 42, y + 40, `${item.issue_identifier} · ${relTime(item.created_at)}`, { size: 10.5, fill: C.faint, mono: true });
-  });
-  s += line(rx, gy + 246, rx + rw, gy + 246, C.line);
-  s += text(rx + 16, gy + 264, L("共 6 条", "6 items"), { size: 11, fill: C.faint }) + text(rx + rw - 16, gy + 264, L("查看全部 ›", "View all ›"), { size: 11, fill: C.brand, anchor: "end" });
-  s += card(rx, gy + 290, rw, 206);
-  s += text(rx + 16, gy + 316, L("智能体", "Agents"), { size: 14, weight: 600 }) + text(rx + rw - 16, gy + 316, L("管理 ›", "Manage ›"), { size: 12, fill: C.brand, anchor: "end" });
-  D.agents.forEach((a, i) => {
-    const y = gy + 332 + i * 36;
-    if (i > 0) s += line(rx + 14, y - 5, rx + rw - 14, y - 5, C.line);
-    s += avatar(rx + 16, y, 24, agentName(i)[0], i);
-    s += text(rx + 50, y + 12, fit(agentName(i), rw - 160, 13), { size: 13, weight: 500 });
-    s += text(rx + 50, y + 26, fit(a.runtime_id ? runtimeName(D.runtimes.findIndex((r) => r.id === a.runtime_id)) : L("未绑定运行时", "No runtime bound"), rw - 160, 10.5), { size: 10.5, fill: C.faint });
-    s += chip(rx + rw - 76, y + 4, a.status === "working" ? L("在工作", "Working") : L("空闲", "Idle"), { bg: a.status === "working" ? "rgba(63,185,80,0.15)" : C.fill, fg: a.status === "working" ? C.success : C.faint, size: 10 });
-  });
-  s += text(rx + 16, gy + 482, L("已加载 4 / 4", "Loaded 4 / 4"), { size: 10.5, fill: C.faint });
-  return wrap(s);
+  body += btn(710, 427, L("补充说明", "Add context")).svg + btn(1435, 427, L("提交回答", "Send reply"), { primary: true }).svg;
+  body += avatar(690, 532, 30, L("演", "D"), 5) + text(734, 552, L(D.me.name, "Demo User"), { weight: 700 });
+  body += text(734, 582, L(D.comments[1].content, "What is next? Please continue the demo workflow."), { size: 15 });
+  body += rect(734, 604, 829, 53, { fill: C.card, r: 10 }) + spinner(753, 623, C.success);
+  body += text(782, 635, agentName(1), { weight: 600 }) + text(949, 635, L(D.messages[1].input.description, "Check demo workspace status"), { fill: C.muted });
+  body += text(1538, 635, relTime(D.runs[2].started_at), { fill: C.faint, anchor: "end" });
+  body += card(685, 750, 885, 123) + text(710, 785, L("回复…", "Reply…"), { size: 15, fill: C.faint });
+  body += text(710, 847, L("@ 提及      附件      快捷操作", "@ Mention       Attach       Quick actions"), { fill: C.muted }) + btn(1470, 827, L("发送", "Send"), { primary: true }).svg;
+  return wrap(body);
 };
 
 const kanban = () => {
   defs.length = 0; gradSeq = 0;
-  let s = rail("issues") + sidebar(L("全部任务", "All issues"));
-  const x = 288, mw = W - x - 16;
+  let s = sidebar("issues");
+  const x = 264, mw = W - x - 16;
   s += text(x, 34, L("全部任务", "All issues"), { size: 15, weight: 600 });
   s += rect(x + 90, 16, 320, 30, { r: 8, fill: C.card, stroke: C.border }) + text(x + 102, 35, L("搜索需求标题或编号…", "Search issue title or number…"), { size: 12, fill: C.faint });
-  s += rect(x + mw - 150, 16, 96, 30, { r: 8, fill: C.fill }) + rect(x + mw - 148, 18, 46, 26, { r: 6, fill: C.card }) + text(x + mw - 125, 35, L("看板", "Board"), { size: 12, anchor: "middle" }) + text(x + mw - 78, 35, L("列表", "List"), { size: 12, fill: C.faint, anchor: "middle" });
-  s += btn(x + mw - 44, 16, L("新建", "New"), {}).svg;
+  const modes = [L("列表", "List"), L("看板", "Board"), L("表格", "Table"), L("甘特图", "Gantt"), L("泳道图", "Swimlanes")];
+  modes.forEach((label, index) => {
+    s += btn(732 + index * 82, 16, label, { primary: index === 1 }).svg;
+  });
+  s += btn(1238, 16, L("筛选", "Filters")).svg + btn(1318, 16, L("分组", "Group")).svg;
+  s += btn(1400, 16, L("保存视图", "Save view")).svg + btn(1510, 16, L("新建", "New"), { primary: true }).svg;
   const cols = ["backlog", "todo", "in_progress", "in_review", "done", "closed"];
   const cw = (mw - 5 * 12) / 6;
   cols.forEach((cat, ci) => {
     const cx = x + ci * (cw + 12);
     const items = D.issues.map((issue, i) => ({ issue, i })).filter(({ issue }) => issue.status_category === cat);
-    s += rect(cx, 60, cw, H - 76, { r: 12, fill: C.fill, opacity: 0.4 });
+    s += rect(cx, 60, cw, H - 112, { r: 12, fill: C.fill, opacity: 0.4 });
     s += dot(cx + 16, 80, statusColor(cat)) + text(cx + 28, 84, statusName(cat), { size: 13, weight: 500 }) + text(cx + 28 + tw(statusName(cat), 13) + 8, 84, String(items.length), { size: 11.5, fill: C.faint });
     s += text(cx + cw - 16, 84, "+", { size: 15, fill: C.faint, anchor: "end" });
     items.forEach(({ issue, i }, k) => {
@@ -287,19 +241,20 @@ const kanban = () => {
       s += chip(cx + 42, cy + 68, fit(projectName(D.projects.findIndex((p) => p.id === issue.project_id)).replace(/^(示例项目·|Demo Project·)/, ""), 70, 10), { size: 10 });
     });
   });
+  s += line(245, H - 42, W, H - 42) +
+    text(x, H - 16, L(`共 ${D.issues.length} 条 · 已全部加载`, `${D.issues.length} items · all loaded`), { size: 12, fill: C.muted });
   return wrap(s);
 };
 
 const issueDetail = () => {
   defs.length = 0; gradSeq = 0;
-  let s = rail("issues") + sidebar(L("全部任务", "All issues"));
-  const x = 288, pw = 296, px = W - 16 - pw, cw = px - x - 14;
+  let s = sidebar("issues");
+  const x = 264, pw = 296, px = W - 16 - pw, cw = px - x - 14;
   s += text(x, 30, L("任务 / DEMO-1", "Issues / DEMO-1"), { size: 12, fill: C.faint });
   s += text(x, 62, titleOf(0), { size: 19, weight: 700 });
   s += chip(x, 76, L("进行中", "In progress"), { bg: "rgba(0,112,227,0.15)", fg: C.info, size: 11 });
-  s += chip(x + 70, 76, L("优先级 高", "Priority High"), { bg: "rgba(240,136,62,0.15)", fg: C.high, size: 11 });
-  s += text(x, 116, fit(L("虚构描述：仅用于脱敏截图，不含任何真实数据。", "Fictional description: desensitized media only, no real data."), cw, 13), { size: 13, fill: C.muted });
-  let y = 140;
+  s += chip(x + 102, 76, L("优先级 紧急", "Priority Urgent"), { bg: "rgba(240,136,62,0.15)", fg: C.high, size: 11 });
+  let y = 116;
   s += card(x, y, cw, 190);
   s += avatar(x + 16, y + 16, 22, agentName(0)[0], 0);
   s += text(x + 46, y + 31, agentName(0), { size: 13.5, weight: 600 });
@@ -337,25 +292,29 @@ const issueDetail = () => {
   s += text(x + cw - 60, y + 227, "@", { size: 13, fill: C.faint }) + `<path d="M${x + cw - 40} ${y + 220} l14 6 l-14 6 l3 -6 z" fill="${C.faint}"/>`;
   y += 266;
   s += chevron(x + 4, y + 4) + text(x + 18, y + 14, L("2 条动态", "2 activities"), { size: 12, fill: C.muted });
-  s += card(px, 140, pw, 300);
-  s += text(px + 14, 166, L("属性", "Attributes"), { size: 13, weight: 600 });
-  const attrs = [[L("状态", "Status"), L("进行中", "In progress")], [L("优先级", "Priority"), L("高", "High")], [L("负责人", "Assignee"), agentName(1)], [L("项目", "Project"), projectName(0)], [L("标签", "Labels"), L("示例标签·门禁", "Demo Label·Gate")]];
+  s += line(245, H - 114, px - 7, H - 114, C.line);
+  s += card(x, H - 103, cw, 87) + text(x + 14, H - 74, L("留下评论…", "Leave a comment…"), { size: 13, fill: C.faint });
+  s += text(x + 14, H - 36, L("@ 提及     附件", "@ Mention     Attach"), { size: 12, fill: C.muted });
+  s += btn(x + cw - 74, H - 58, L("发送", "Send")).svg;
+  s += card(px, 116, pw, 300);
+  s += text(px + 14, 142, L("属性", "Attributes"), { size: 13, weight: 600 });
+  const attrs = [[L("状态", "Status"), L("进行中", "In progress")], [L("优先级", "Priority"), L("紧急", "Urgent")], [L("负责人", "Assignee"), agentName(1)], [L("项目", "Project"), projectName(0)], [L("标签", "Labels"), L("示例标签·门禁", "Demo Label·Gate")]];
   attrs.forEach(([k, v], i) => {
-    const ay = 186 + i * 34;
+    const ay = 162 + i * 34;
     s += text(px + 14, ay + 12, k, { size: 12, fill: C.faint });
     s += text(px + 76, ay + 12, fit(v, pw - 92, 12.5), { size: 12.5 });
     if (i < attrs.length - 1) s += line(px + 14, ay + 22, px + pw - 14, ay + 22, C.line);
   });
-  s += card(px, 454, pw, 220);
-  s += text(px + 14, 480, L("执行日志 · 3", "Execution log · 3"), { size: 13, weight: 600 });
+  s += card(px, 430, pw, 220);
+  s += text(px + 14, 456, L("执行日志 · 3", "Execution log · 3"), { size: 13, weight: 600 });
   const ex = [["$0.42", L("已花费", "Spent")], ["403K", "Token"], ["5m", L("智能体工作", "Agent work")]];
   ex.forEach(([v, k], i) => {
     const exx = px + 14 + i * 92;
-    s += text(exx, 510, v, { size: 15, weight: 700 }) + text(exx, 526, k, { size: 10.5, fill: C.faint });
+    s += text(exx, 486, v, { size: 15, weight: 700 }) + text(exx, 502, k, { size: 10.5, fill: C.faint });
   });
-  s += text(px + 14, 552, L("详情 · 3 次运行", "Details · 3 runs"), { size: 11.5, fill: C.brand });
+  s += text(px + 14, 528, L("详情 · 3 次运行", "Details · 3 runs"), { size: 11.5, fill: C.brand });
   D.runs.slice(0, 2).forEach((r, i) => {
-    const ry = 566 + i * 44;
+    const ry = 542 + i * 44;
     s += line(px + 14, ry, px + pw - 14, ry, C.line);
     const ai = D.agents.findIndex((g) => g.id === r.agent_id);
     s += avatar(px + 14, ry + 10, 18, agentName(ai)[0], ai);
@@ -365,7 +324,7 @@ const issueDetail = () => {
   return wrap(s);
 };
 
-fs.writeFileSync(path.join(outDir, "overview.svg"), overview());
+fs.writeFileSync(path.join(outDir, "overview.svg"), workbench());
 fs.writeFileSync(path.join(outDir, "kanban.svg"), kanban());
 fs.writeFileSync(path.join(outDir, "issue-detail.svg"), issueDetail());
 fs.writeFileSync(path.join(root, "assets", "icon.svg"), logoFull.replace('width="24" height="24"', 'width="256" height="256"'));

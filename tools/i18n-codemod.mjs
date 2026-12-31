@@ -100,8 +100,8 @@ for (const file of files) {
     edits.sort((a, b) => b.start - a.start);
     let out = src;
     for (const e of edits) out = out.slice(0, e.start) + e.text + out.slice(e.end);
-    if (!/from "\.\/i18n"|from "\.\.\/i18n"|from "\.\.\/\.\.\/i18n"/.test(out)) {
-      const rel = path.relative(path.dirname(file), path.join(root, "client", "workbench", "i18n")).replace(/\\/g, "/");
+    if (!/from "[^"]*\/i18n"/.test(out)) {
+      const rel = path.relative(path.dirname(file), path.join(root, "client", "i18n", "i18n")).replace(/\\/g, "/");
       const imp = `import { t } from "${rel.startsWith(".") ? rel : "./" + rel}";\n`;
       const m = out.match(/^import[^\n]*\n/);
       out = m ? out.slice(0, m.index) + imp + out.slice(m.index) : imp + out;

@@ -1,10 +1,11 @@
 {
   "name": "paseo-multica",
   "private": true,
-  "version": "0.6.0",
+  "version": "2.0.0",
   "files": [
     "LICENSE",
     "README.md",
+    "CAPABILITIES.md",
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
@@ -17,8 +18,8 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint client index.client.tsx",
-    "test": "node --no-warnings tools/test-html-preview.mjs"
+    "lint": "eslint client server shared index.client.tsx index.server.ts",
+    "test": "node --no-warnings --test tools/test-*.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.17.0-beta.1",
@@ -32,6 +33,6 @@
     "typescript-eslint": "^8.73.0",
     "zod": "^4.4.3"
   },
-  "description": "Paseo plugin: native Multica admin console (issues, kanban, team, chat, automation, inbox, execution logs, API debugging)",
+  "description": "Paseo-native Multica engineering workbench for human decisions, issues, agent runs, projects and docs",
   "license": "MIT"
 }
