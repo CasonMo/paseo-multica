@@ -1,6 +1,6 @@
 import { t } from "../../i18n/i18n";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Avatar, Btn, Card, Divider, Dot, Empty, ErrorNote, IconBtn, LoadingRow, LoadMore, nearBottom, Tag, useUi } from "../../ui/bits";
 import { asRecord, usePagedQuery } from "../../data/api";
@@ -21,6 +21,8 @@ import { SquadDetailModal } from "./SquadDetail";
 import { CreateAgentModal, CreateSquadModal } from "./TeamCreate";
 
 export type Tab = "agents" | "squads" | "runtimes" | "skills";
+type TeamMemory = { search: string; scroll: Record<string, number> };
+const teamMemory = new Map<string, TeamMemory>();
 
 const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "agents", label: "AgentDetail.23", icon: "Bot" },
@@ -34,8 +36,11 @@ export function TeamPage({ initialTab }: { initialTab?: Tab }) {
   const { theme, compact, api, scopeKey, params, navigate, toast } = ctx;
   const ui = useUi(theme, compact);
   const key = scopeKey;
+  const remembered = teamMemory.get(scopeKey);
   const [tab, setTab] = useState<Tab>(initialTab ?? "agents");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => remembered?.search ?? "");
+  const scrollRef = useRef<ScrollView>(null);
+  const scrollByTab = useRef<Record<string, number>>({ ...(remembered?.scroll ?? {}) });
   const [agentId, setAgentId] = useState<string | null>(params.agent ?? null);
   const [squadId, setSquadId] = useState<string | null>(params.squad ?? null);
   const [runtimeId, setRuntimeId] = useState<string | null>(params.runtime ?? null);
@@ -106,11 +111,29 @@ export function TeamPage({ initialTab }: { initialTab?: Tab }) {
   const currentTab = TABS.find((entry) => entry.key === tab);
   const showTabs = compact || ctx.narrow || ctx.navCollapsed;
 
+  useEffect(() => {
+    teamMemory.set(scopeKey, { search, scroll: { ...scrollByTab.current } });
+  }, [scopeKey, search]);
+  useEffect(() => {
+    const offset = scrollByTab.current[tab] ?? 0;
+    if (offset > 0) scrollRef.current?.scrollTo({ y: offset, animated: false });
+  }, [tab]);
+  useEffect(() => {
+    if (params.create !== "agent" || tab !== "agents") return;
+    setCreatingAgent(true);
+    const { create: _create, ...rest } = params;
+    navigate("team", rest);
+  }, [params.create, tab]);
+
   return (
     <View style={{ flex: 1 }}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={{ padding: compact ? 12 : 18, gap: 12, paddingBottom: 48 }}
         onScroll={(e) => {
+          scrollByTab.current[tab] = e.nativeEvent.contentOffset.y;
+          const saved = teamMemory.get(scopeKey);
+          if (saved) saved.scroll[tab] = e.nativeEvent.contentOffset.y;
           if (nearBottom(e)) activePaged.loadMore();
         }}
         scrollEventThrottle={200}

@@ -1,6 +1,6 @@
 import { Icon } from "@getpaseo/plugin/client/ui";
-import type { ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Pressable, ScrollView, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { Avatar, Dot, IconBtn, type Ui } from "../../../ui/bits";
 import { RunningChip, type WorkingAgent } from "../Execution";
 import { t } from "../../../i18n/i18n";
@@ -21,10 +21,12 @@ type LayoutProps = {
   open(id: string): void;
   create(status?: string, project?: string): void;
   sort(field: string): void;
+  scrollY: number;
+  onScrollY(value: number): void;
 };
 
 export function Layouts(props: LayoutProps) {
-  const { ui, small, settings, issues, catalog, working, open, statusKeys, create } = props;
+  const { ui, small, settings, issues, catalog, working, open, statusKeys, create, scrollY, onScrollY } = props;
   const { viewMode } = settings;
   const lanes = viewMode === "swimlane";
   const board = viewMode === "board";
@@ -93,12 +95,12 @@ export function Layouts(props: LayoutProps) {
   };
 
   if (board && grouping === "none") return (
-    <ScrollView contentContainerStyle={[ui.s.rowTop, ui.s.gap8, { padding: 10, flexWrap: "wrap" }]}>
+    <ScrollBox offset={scrollY} onOffset={onScrollY} contentContainerStyle={[ui.s.rowTop, ui.s.gap8, { padding: 10, flexWrap: "wrap" }]}>
       {issues.map(issue => <View key={issue.id} style={{ width, maxWidth: "100%" }}>{card(issue)}</View>)}
-    </ScrollView>
+    </ScrollBox>
   );
   if (board) return (
-    <ScrollView horizontal contentContainerStyle={[ui.s.gap12, { flexGrow: 1, padding: 10 }]}>
+    <ScrollBox horizontal offset={scrollY} onOffset={onScrollY} contentContainerStyle={[ui.s.gap12, { flexGrow: 1, padding: 10 }]}>
       {groups.map(([key, rows]) => (
         <View key={key} style={[ui.s.gap8, { width, flexGrow: 1, backgroundColor: ui.c.fill, borderRadius: 10, padding: 6 }]}>
           {heading(key, rows)}
@@ -108,7 +110,7 @@ export function Layouts(props: LayoutProps) {
           </ScrollView>
         </View>
       ))}
-    </ScrollView>
+    </ScrollBox>
   );
 
   const grouped = (render: (issue: Row) => ReactNode) => groups.map(([key, rows]) => (
@@ -122,7 +124,7 @@ export function Layouts(props: LayoutProps) {
     </View>
   ));
   if (viewMode === "list") return (
-    <ScrollView contentContainerStyle={{ padding: small ? 6 : 12 }}>
+    <ScrollBox offset={scrollY} onOffset={onScrollY} contentContainerStyle={{ padding: small ? 6 : 12 }}>
       {grouped(issue => small ? (
         <Pressable accessibilityRole="button" accessibilityLabel={names.get(issue.id)} onPress={() => open(issue.id)}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
@@ -149,16 +151,16 @@ export function Layouts(props: LayoutProps) {
             subtitle={catalog.text(issue, "assignee")} onPress={() => open(issue.id)} />
         </View>
       ))}
-    </ScrollView>
+    </ScrollBox>
   );
 
   const grid = (size: number, header: ReactNode, body: ReactNode) => (
-    <ScrollView horizontal contentContainerStyle={{ minWidth: "100%", paddingHorizontal: 8 }}>
+    <ScrollBox horizontal offset={scrollY} onOffset={onScrollY} contentContainerStyle={{ minWidth: "100%", paddingHorizontal: 8 }}>
       <View style={{ width: size, flexGrow: 1 }}>
         <View style={[ui.s.row, { minHeight: 42, backgroundColor: ui.c.canvas }]}>{header}</View>
         <ScrollView nestedScrollEnabled contentContainerStyle={{ paddingBottom: 12 }}>{body}</ScrollView>
       </View>
-    </ScrollView>
+    </ScrollBox>
   );
   if (lanes) {
     const columns = groupRows(issues, "status", statusKeys);
@@ -262,4 +264,38 @@ export function Layouts(props: LayoutProps) {
       </Pressable>
     );
   }));
+}
+
+function ScrollBox({
+  horizontal = false,
+  offset,
+  onOffset,
+  contentContainerStyle,
+  children,
+}: {
+  horizontal?: boolean;
+  offset: number;
+  onOffset(value: number): void;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const ref = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (!offset) return;
+    ref.current?.scrollTo(horizontal ? { x: offset, y: 0, animated: false } : { x: 0, y: offset, animated: false });
+  }, []);
+  return (
+    <ScrollView
+      ref={ref}
+      horizontal={horizontal}
+      contentContainerStyle={contentContainerStyle}
+      onScroll={(event) => {
+        const { contentOffset } = event.nativeEvent;
+        onOffset(horizontal ? contentOffset.x : contentOffset.y);
+      }}
+      scrollEventThrottle={100}
+    >
+      {children}
+    </ScrollView>
+  );
 }

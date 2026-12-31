@@ -311,7 +311,8 @@ export const resources = {
     "6": "Manage server connections",
     "7": "Connect your Multica",
     "8": "Official cloud and self-hosted servers. Enter an API key to browse issues, agents, chat and automation, and debug every Multica endpoint.",
-    "9": "Configure connection"
+    "9": "Configure connection",
+    "offline": "Live updates are offline. Polling for changes."
   },
   "SquadDetail": {
     "1": "Add member failed",
@@ -2467,7 +2468,8 @@ export const resources = {
     "6": "管理服务器连接",
     "7": "连接你的 Multica",
     "8": "支持官方云与自建服务器。填入 API Key 后即可浏览需求、智能体、聊天、自动化，并直接调试全部 Multica 接口。",
-    "9": "配置连接"
+    "9": "配置连接",
+    "offline": "实时更新已断开，当前通过轮询刷新。"
   },
   "SquadDetail": {
     "1": "添加成员失败",

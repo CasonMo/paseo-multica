@@ -47,7 +47,7 @@ lack newer endpoints. Unsupported operations degrade or explain the limitation.
     Close details** instead of jumping to another issue. Failed rows show the failure
     reason inline. List rows support Tab and ↑↓ / J/K selection; `/` focuses search.
 - **State retention** — list search/filter/scroll and unsent drafts survive opening a
-  detail or returning. The last page is stored per connection/scope and only resumed
+  detail, returning or navigating to another page. The last page is stored per connection/scope and only resumed
   after that scope is active. A scope change resets old detail and in-flight UI state.
 - **Accessibility and interaction** — page titles share one 20px hierarchy; compact
   controls keep 44pt targets; web/desktop controls show an accent focus ring, 150ms
@@ -57,6 +57,8 @@ lack newer endpoints. Unsupported operations degrade or explain the limitation.
   Create/edit forms prefer dropdowns for dates, timezones, times, cron schedules, models,
   owners, status, priority and colors; custom inputs appear only for custom dates, cron
   expressions or colors. Names, descriptions and prompts remain free text.
+  The sidebar **New** menu opens task, project, document or agent creation from any screen.
+  If realtime updates disconnect, a banner states that polling continues and offers refresh.
 - **Inbox** never marks items read on entry; every read, archive, snooze, delete or
   bulk operation is an explicit action with confirmation where destructive. The inbox,
   archived and snoozed lists render a small window of rows, even when a whole mailbox

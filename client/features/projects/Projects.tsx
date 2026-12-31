@@ -47,6 +47,13 @@ export function ProjectsPage() {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Project | null>(null);
+  useEffect(() => {
+    if (params.create !== "1") return;
+    setEditing(null);
+    setFormOpen(true);
+    const { create: _create, ...rest } = params;
+    navigate("projects", rest);
+  }, [params.create]);
   const activeId = /^[\w-]+$/.test(params.id ?? "") ? params.id : null;
   const detail = useQuery(api, activeId ? `/api/projects/${activeId}` : null, {
     select: data => projectForDetail(data, activeId, workspaceId),

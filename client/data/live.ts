@@ -7,8 +7,8 @@ import { refreshInboxBadge } from "./badge";
 import { cacheFor } from "./cache";
 import { affectedResources } from "./queries";
 
-export function WorkspaceFeed({ target, api, setLive }: {
-  target: SessionScope; api: ApiFn; setLive(value: boolean): void;
+export function WorkspaceFeed({ target, api, setLive, setOffline }: {
+  target: SessionScope; api: ApiFn; setLive(value: boolean): void; setOffline(value: boolean): void;
 }) {
   const pending = useRef(new Set<string>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -16,6 +16,7 @@ export function WorkspaceFeed({ target, api, setLive }: {
   const state = useSubscription(multicaEvents, target, event => {
     if (event.type === "connected") {
       setLive(true);
+      setOffline(false);
       if (reconnect.current) {
         cacheFor(api).invalidate();
         refreshInboxBadge();
@@ -25,6 +26,7 @@ export function WorkspaceFeed({ target, api, setLive }: {
     }
     if (event.type === "offline") {
       setLive(false);
+      setOffline(true);
       reconnect.current = true;
       return;
     }
@@ -40,8 +42,12 @@ export function WorkspaceFeed({ target, api, setLive }: {
     }, 300);
   });
   useEffect(() => {
-    if (state.status === "closed" || state.status === "error") setLive(false);
-  }, [state.status, setLive]);
+    if (state.status === "live") setOffline(false);
+    else if (state.status === "closed" || state.status === "error") {
+      setLive(false);
+      setOffline(true);
+    }
+  }, [state.status, setLive, setOffline]);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;

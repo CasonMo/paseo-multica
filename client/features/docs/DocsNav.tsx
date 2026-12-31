@@ -80,6 +80,12 @@ function DocsTree({ variant }: { variant: "sidebar" | "page" }) {
   const supportsVisibility = folders.length || docs.length
     ? folders.some((folder) => folder.visibility) || docs.some((doc) => doc.visibility)
     : supportsDocVisibility(ctx.capabilities?.version);
+  useEffect(() => {
+    if (variant !== "page" || params.create !== "doc" || !tree.data) return;
+    setNameForm({ mode: "create-doc", parentId: null, visibility: supportsVisibility ? "workspace" : undefined });
+    const { create: _create, ...rest } = params;
+    navigate("docs", rest);
+  }, [variant, params.create, tree.data, supportsVisibility]);
   const up = menuFor && sort === "manual" ? reorderDocTree(menuFor, folders, docs, -1) : null;
   const down = menuFor && sort === "manual" ? reorderDocTree(menuFor, folders, docs, 1) : null;
 

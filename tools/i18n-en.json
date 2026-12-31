@@ -296,6 +296,7 @@
   "Shell.7": "Connect your Multica",
   "Shell.8": "Official cloud and self-hosted servers. Enter an API key to browse issues, agents, chat and automation, and debug every Multica endpoint.",
   "Shell.9": "Configure connection",
+  "Shell.offline": "Live updates are offline. Polling for changes.",
   "SquadDetail.1": "Add member failed",
   "SquadDetail.2": "Remove member failed",
   "SquadDetail.3": "Delete squad failed",

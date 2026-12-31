@@ -11,6 +11,7 @@ import { AutomationPage, type Filter } from "../features/team/Automation";
 import { ChatPage } from "../features/chat/ChatPage";
 import { InboxPage } from "../features/workbench/Inbox";
 import { IssueDetailPage } from "../features/issues/IssueDetail";
+import { CreateIssueModal } from "../features/issues/IssueCreate";
 import { IssuesPage } from "../features/issues/Issues";
 import { LabelsPage } from "../features/settings/Labels";
 import { DocsPage } from "../features/docs/DocsPage";
@@ -25,10 +26,12 @@ export function Shell({ detail, onClose }: { detail: string | null; onClose(): v
   const { theme, compact, page, params, navigate, server, workspaces, workspaceId } = ctx;
   const ui = useUi(theme, compact);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [issueCreateOpen, setIssueCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const showDetail = !!detail && !!server?.tokenConfigured && !!ctx.user && !!workspaceId;
   const hideList = showDetail && (expanded || ctx.stacked);
-  const nav = <Navigation onWorkspacePicker={() => setPickerOpen(true)} />;
+  const nav = <Navigation onWorkspacePicker={() => setPickerOpen(true)} onCreate={() => setCreateOpen(true)} />;
   useEffect(() => setExpanded(false), [detail]);
   const [busy, setBusy] = useState(false);
 
@@ -48,6 +51,15 @@ export function Shell({ detail, onClose }: { detail: string | null; onClose(): v
     <View testID="multica" style={{ flex: 1, flexDirection: compact ? "column" : "row", position: "relative", backgroundColor: ui.c.canvas }}>
       {!compact && !hideList ? nav : null}
       <View style={{ flex: 1, minWidth: 0, display: hideList ? "none" : "flex" }}>
+        {ctx.offline && page !== "settings" ? (
+          <View style={[ui.s.row, { gap: 8, paddingHorizontal: compact ? 12 : 18, paddingVertical: 7,
+            backgroundColor: `${ui.c.warning}18`, borderBottomWidth: 1, borderBottomColor: `${ui.c.warning}44` }]}>
+            <Icon name="WifiOff" size={14} color={ui.c.warning} />
+            <Text style={[ui.s.tiny, ui.s.grow]}>{t("Shell.offline")}</Text>
+            <Btn ui={ui} label={t("Nav.14")} icon="RefreshCw" onPress={ctx.refresh} />
+          </View>
+        ) : null}
+        <View style={{ flex: 1, minHeight: 0 }}>
         {page !== "settings" && !server && ctx.loading ? <Loading />
         : page !== "settings" && !server?.tokenConfigured ? <SettingsPage initialTab="connection" />
         : page !== "settings" && !ctx.user ? (
@@ -82,6 +94,7 @@ export function Shell({ detail, onClose }: { detail: string | null; onClose(): v
         ) : (
           <SettingsPage key={params.tab ?? "connection"} initialTab={params.tab as SettingsTab} />
         )}
+        </View>
       </View>
 
       {showDetail ? (
@@ -165,6 +178,47 @@ export function Shell({ detail, onClose }: { detail: string | null; onClose(): v
           </View>
         </Modal.Content>
       </Modal>
+      <Modal
+        title={t("Nav.10")}
+        icon={<Icon name="Plus" size={16} color={ui.c.muted} />}
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+      >
+        <Modal.Content>
+          <View style={{ gap: 4 }}>
+            {[
+              { key: "issue", label: t("CreateIssue.manualTitle"), icon: "ListTodo", run: () => setIssueCreateOpen(true) },
+              { key: "project", label: t("Nav.34"), icon: "FolderKanban", run: () => navigate("projects", { create: "1" }) },
+              { key: "doc", label: t("Docs.2"), icon: "FilePlus", run: () => navigate("docs", { create: "doc" }) },
+              { key: "agent", label: t("TeamCreate.3"), icon: "Bot", run: () => navigate("team", { tab: "agents", create: "agent" }) },
+            ].map(item => (
+              <Pressable
+                key={item.key}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
+                onPress={() => { setCreateOpen(false); item.run(); }}
+                style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+                  ui.s.menuItem,
+                  { minHeight: compact ? 44 : 40, gap: 10 },
+                  hovered && { backgroundColor: ui.c.fillHover },
+                  pressed && ui.s.pressed,
+                ]}
+              >
+                <Icon name={item.icon} size={16} color={ui.c.accent} />
+                <Text style={ui.s.body}>{item.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Modal.Content>
+      </Modal>
+      <CreateIssueModal
+        open={issueCreateOpen}
+        onClose={() => setIssueCreateOpen(false)}
+        onCreated={issue => {
+          setIssueCreateOpen(false);
+          if (issue?.id) navigate("issue", { id: issue.id });
+        }}
+      />
     </View>
   );
 }

@@ -13,6 +13,7 @@ not imply native UI coverage.
 | Workbench decisions | Native | Home → Decisions; `GET /api/inbox`, comments and answer/dismiss endpoints | One row per open issue, pending question first; checks status categories, recipient, current assignment and settlement |
 | Live, failed and recovered runs | Native | Home → Active / Failed / Recovered; `GET /api/agent-task-snapshot`; cancel/rerun/reassign | Reconciles actionable failure notices and run snapshots before filtering by owner; retry does not replace runtime state |
 | Follow up | Native | Home → Follow up; paged `GET /api/issues`, inbox, run snapshot and workspace members | Open, unarchived issues without a personal decision, active run or unresolved failure; unique by issue; virtualized, searchable and sorted by last update |
+| Unified create entry | Native | Sidebar → New; issue, project, document and agent forms | Task creation supports manual or agent/squad creation, assignee and attachments |
 | My work vs whole workspace | Native | Home and Issues scope switcher | Mine covers assignments, owned agents and initiated work |
 | Inbox read/archive/snooze/delete and bulk operations | Native | Sidebar → Inbox; `/api/inbox/*` | Virtualized inbox, archive and snoozed tabs; full-response search; never marks all read on entry; destructive actions confirmed |
 | Issue creation, manual or with agent/squad | Native | Issues → New; `POST /api/issues`, `/api/issues/quick-create` | Optional attachments on desktop/web |

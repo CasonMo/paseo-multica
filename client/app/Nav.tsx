@@ -46,7 +46,7 @@ const sections: [string, Destination[]][] = [
   ]],
 ];
 
-export function Navigation({ onWorkspacePicker }: { onWorkspacePicker(): void }) {
+export function Navigation({ onWorkspacePicker, onCreate }: { onWorkspacePicker(): void; onCreate(): void }) {
   const ctx = useWorkbench();
   const { page, params, navigate, workspaces, workspaceId, navCollapsed, compact, narrow, server, api, live } = ctx;
   const ui = useUi(ctx.theme, compact);
@@ -126,6 +126,22 @@ export function Navigation({ onWorkspacePicker }: { onWorkspacePicker(): void })
         {!collapsed ? <><Text numberOfLines={1} style={[ui.s.h3, ui.s.grow]}>{workspace?.name ?? "Multica"}</Text>
           <Icon name="ChevronsUpDown" size={13} color={ui.c.muted} /></> : null}
       </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("Nav.10")}
+        ref={tooltipLabel(t("Nav.10"))}
+        onPress={() => { setMenu(false); if (narrow) setNarrowOpen(false); onCreate(); }}
+        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+          ui.s.navItem,
+          { minHeight: compact ? 44 : 36, marginBottom: 8, paddingHorizontal: collapsed ? 5 : 9,
+            backgroundColor: ui.c.fill, borderWidth: 1, borderColor: ui.c.border, justifyContent: collapsed ? "center" : "flex-start" },
+          hovered && { backgroundColor: ui.c.fillHover },
+          pressed && ui.s.pressed,
+        ]}
+      >
+        <Icon name="Plus" size={16} color={ui.c.accent} />
+        {!collapsed ? <Text numberOfLines={1} style={[ui.s.navText, { fontWeight: "600" }]}>{t("Nav.10")}</Text> : null}
+      </Pressable>
       {sections.map(([heading, items]) => (
         <View key={heading} style={{ gap: 2 }}>
           {heading ? collapsed ? <View style={[ui.s.divider, { marginVertical: 7 }]} /> :
@@ -141,6 +157,14 @@ export function Navigation({ onWorkspacePicker }: { onWorkspacePicker(): void })
       {link(sections[1][1][0], true)}
       {link(sections[0][1][1], true)}
       {link(sections[1][1][3], true)}
+      <Pressable accessibilityRole="button" accessibilityLabel={t("Nav.10")} onPress={() => { setMenu(false); onCreate(); }}
+        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+          { flex: 1, gap: 3, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 8 },
+          hovered && { backgroundColor: ui.c.fillHover },
+          pressed && ui.s.pressed,
+        ]}>
+        <Icon name="Plus" size={18} color={ui.c.accent} /><Text style={ui.s.tiny}>{t("Nav.10")}</Text>
+      </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={t("Desk.more")} accessibilityState={{ expanded: menu }} onPress={() => setMenu(true)}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
           { flex: 1, gap: 3, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 8 },

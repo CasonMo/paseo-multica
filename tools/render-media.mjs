@@ -110,6 +110,8 @@ const sidebar = (active) => {
   panel += `<g transform="translate(20,17) scale(${28 / 512})">${logoInner}</g>` + text(60, 37, "Multica", { size: 17, weight: 700 });
   panel += rect(12, 62, 220, 40, { fill: C.fill, r: 9 }) + avatar(22, 70, 24, L("示", "D"), 3);
   panel += text(56, 87, L(D.workspaces[0].name, "Demo Workspace"), { weight: 600 }) + chevron(210, 78);
+  panel += rect(12, 110, 220, 34, { fill: C.card, stroke: C.border, r: 8 });
+  panel += text(26, 132, "+", { size: 17, fill: C.brand, weight: 600 }) + text(48, 132, L("新建", "New"), { size: 13, weight: 600 });
   const entries = [
     ["home", "工作台", "Workbench", "overview"], ["inbox", "收件箱", "Inbox"], ["mine", "我的工作", "My work", "team"],
     ["", "工作区", "Workspace"], ["issues", "任务", "Issues"], ["projects", "项目", "Projects"],
@@ -120,13 +122,13 @@ const sidebar = (active) => {
     ["labels", "标签", "Labels"], ["overview", "统计分析", "Analytics"], ["settings", "设置", "Settings", "workflows"],
   ];
   entries.forEach(([key, zh, en, icon], index) => {
-    const top = 117 + index * 39;
+    const top = 152 + index * 36;
     const tint = key === active ? C.brand : C.muted;
     if (!key) {
       panel += text(24, top + 25, L(zh, en.toUpperCase()), { size: 11, weight: 600, fill: C.faint });
       return;
     }
-    if (key === active) panel += rect(12, top, 220, 36, { r: 8, fill: C.fill });
+    if (key === active) panel += rect(12, top, 220, 34, { r: 8, fill: C.fill });
     panel += key === "inbox" ? bell(27, top + 10, tint) : railIcon(icon ?? key, 25, top + 10, tint);
     panel += text(55, top + 23, L(zh, en), { fill: tint, size: 14, weight: key === active ? 700 : 500 });
     if (key === "inbox") panel += chip(196, top + 8, [D.decision, ...D.inbox].filter(item => !item.read).length, { fg: C.brand });

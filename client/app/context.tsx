@@ -40,6 +40,7 @@ export interface WorkbenchValue {
   scopeKey: string;
   scope: SessionScope | null;
   live: boolean;
+  offline: boolean;
   capabilities: RpcOutput<typeof capabilitiesRpc> | null;
   refresh: () => void;
   toast: ReturnType<typeof useToast>;
@@ -102,6 +103,7 @@ export function WorkbenchProvider({
   children: ReactNode;
 }) {
   const [live, setLive] = useState(false);
+  const [offline, setOffline] = useState(false);
   const latestBootstrap = useRef(0);
   const latestList = useRef(0);
   const override = useLocaleOverride();
@@ -203,6 +205,9 @@ export function WorkbenchProvider({
 
   const userId = remote?.user?.id;
   const scopeKey = JSON.stringify([server?.id, server?.baseUrl, userId, workspaceId]);
+  useEffect(() => {
+    setOffline(false);
+  }, [scopeKey]);
   const scope = useMemo<SessionScope | null>(() =>
     server?.tokenConfigured && userId && workspaceId && !remote?.error
       ? { serverId: server.id, workspaceId, userId, connectionVersion: server.updatedAt }
@@ -251,6 +256,7 @@ export function WorkbenchProvider({
     theme,
     compact: compact || (width > 0 && width < 620),
     live,
+    offline,
     capabilities: ready && detected?.scope === scopeKey + server?.updatedAt ? detected.data : null,
     scopeKey,
     scope,
@@ -285,7 +291,7 @@ export function WorkbenchProvider({
     <WorkbenchContext.Provider value={value}>
       <View style={{ flex: 1 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
         {scope && page !== "settings" ? (
-          <WorkspaceFeed key={scopeKey + scope.connectionVersion} target={scope} api={api} setLive={setLive} />
+          <WorkspaceFeed key={scopeKey + scope.connectionVersion} target={scope} api={api} setLive={setLive} setOffline={setOffline} />
         ) : null}
         <View key={scopeKey} style={{ flex: 1 }}>{children}</View>
       </View>

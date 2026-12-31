@@ -92,6 +92,9 @@ when explicitly enabled on the host — a constrained local CLI control panel ar
   to include other assignees and unassigned issues. Select an issue to open its discussion.
 - Use **Issues** to switch between list, board, table, timeline and swimlane views.
   Filter, group, save or share a view. Open an issue to edit it.
+- Use the sidebar **New** menu from any screen to start a task, project, document
+  or agent. List search, filters, saved view and scroll position survive page navigation
+  within the same connection and workspace.
 - Use **New task** with an agent or squad for an agent-created issue with optional
   attachments on desktop/web.
 - In **Knowledge base**, edit Markdown with preview, recover drafts, compare a version

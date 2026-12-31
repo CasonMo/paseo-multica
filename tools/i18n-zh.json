@@ -296,6 +296,7 @@
   "Shell.7": "连接你的 Multica",
   "Shell.8": "支持官方云与自建服务器。填入 API Key 后即可浏览需求、智能体、聊天、自动化，并直接调试全部 Multica 接口。",
   "Shell.9": "配置连接",
+  "Shell.offline": "实时更新已断开，当前通过轮询刷新。",
   "SquadDetail.1": "添加成员失败",
   "SquadDetail.2": "移除成员失败",
   "SquadDetail.3": "删除小队失败",

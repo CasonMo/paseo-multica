@@ -16,16 +16,28 @@ import { t } from "../../i18n/i18n";
 import { CreateIssueModal } from "./IssueCreate";
 
 type Panel = "scope" | "filter" | "display" | "saved";
+type IssueListMemory = {
+  scope: Scope;
+  settings: ViewSettings;
+  active: SavedView | null;
+  search: string;
+  scroll: Record<string, number>;
+};
+const issueListMemory = new Map<string, IssueListMemory>();
 
 export function IssuesPage() {
   const { api, scopeKey, theme, compact, narrow, params, navigate } = useWorkbench();
   const ui = useUi(theme, compact);
+  const initialScope = routeScope(params);
+  const remembered = issueListMemory.get(scopeKey);
+  const sameScope = Boolean(remembered && remembered.scope.view === initialScope.view && remembered.scope.project === initialScope.project);
   const [width, setWidth] = useState(0);
   const small = compact || (width ? width < 720 : narrow);
-  const [scope, setScope] = useState(() => routeScope(params));
-  const [settings, setSettings] = useState(() => defaults(compact ? "list" : "board"));
-  const [active, setActive] = useState<SavedView | null>(null);
-  const [search, setSearch] = useState("");
+  const [scope, setScope] = useState<Scope>(initialScope);
+  const [settings, setSettings] = useState<ViewSettings>(() => remembered?.settings ?? defaults(compact ? "list" : "board"));
+  const [active, setActive] = useState<SavedView | null>(() => sameScope ? remembered?.active ?? null : null);
+  const [search, setSearch] = useState(() => remembered?.search ?? "");
+  const scrollByMode = useRef<Record<string, number>>(sameScope && remembered ? { ...remembered.scroll } : {});
   const [panel, setPanel] = useState<Panel | null>(null);
   const [creating, setCreating] = useState<{ status?: string; project?: string } | null>(null);
   const input = useRef<TextInput>(null);
@@ -46,10 +58,21 @@ export function IssuesPage() {
       setScope(next);
       setActive(null);
       setPanel(null);
+      scrollByMode.current = {};
     }
     if (params.create === "1") setCreating({ project: next.project });
     if (params.focus === "search") input.current?.focus();
   }, [params]);
+
+  useEffect(() => {
+    issueListMemory.set(scopeKey, {
+      scope,
+      settings,
+      active,
+      search,
+      scroll: { ...scrollByMode.current },
+    });
+  }, [scopeKey, scope, settings, active, search]);
 
   useEffect(() => {
     const value = search.trim();
@@ -63,6 +86,7 @@ export function IssuesPage() {
   const selectScope = (next: Scope, saved: SavedView | null = null) => {
     setScope(next);
     setActive(saved);
+    scrollByMode.current = {};
     close();
     navigate("issues", { view: next.view, ...(next.project && { project: next.project }) });
   };
@@ -75,6 +99,11 @@ export function IssuesPage() {
     setSettings({ ...settings, sortBy, sortDirection: desc ? "desc" : "asc" });
   };
   const open = (id: string) => navigate("issue", { id });
+  const rememberScroll = (value: number) => {
+    scrollByMode.current[settings.viewMode] = value;
+    const saved = issueListMemory.get(scopeKey);
+    if (saved) saved.scroll[settings.viewMode] = value;
+  };
   const create = (status?: string, project?: string) => setCreating({ status, project: project ?? scope.project });
   const closeCreate = () => {
     setCreating(null);
@@ -171,7 +200,8 @@ export function IssuesPage() {
       {paged.error ? <ErrorNote ui={ui} message={paged.error} onRetry={paged.hasMore ? paged.loadMore : paged.refresh} /> : null}
       {paged.loading && !visible.length ? <LoadingRow ui={ui} /> : visible.length || emptyBoard ? (
         <Layouts key={settings.viewMode} ui={ui} small={small} catalog={catalog} settings={settings} issues={visible}
-          statusKeys={statusKeys} working={working} open={open} create={create} sort={sort} />
+          statusKeys={statusKeys} working={working} open={open} create={create} sort={sort}
+          scrollY={scrollByMode.current[settings.viewMode] ?? 0} onScrollY={rememberScroll} />
       ) : !paged.error ? (
         <ScrollView style={ui.s.grow}>
           <Empty ui={ui} icon="Inbox" title={t("Issues.24")} description={t(paged.hasMore ? "Views.nextPage" : "Issues.26")}
