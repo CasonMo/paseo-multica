@@ -46,7 +46,7 @@ export interface WorkbenchValue {
   toast: ReturnType<typeof useToast>;
   page: PageKey;
   params: Record<string, string>;
-  navigate: (page: PageKey, params?: Record<string, string>) => void;
+  navigate: (page: PageKey, params?: Record<string, string>, options?: { full?: boolean }) => void;
   connections: ConnectionsView | null;
   server: ServerView | null;
   servers: ServerView[];
@@ -99,7 +99,7 @@ export function WorkbenchProvider({
   compact: boolean;
   page: PageKey;
   params: Record<string, string>;
-  navigate: (page: PageKey, params?: Record<string, string>) => void;
+  navigate: (page: PageKey, params?: Record<string, string>, options?: { full?: boolean }) => void;
   children: ReactNode;
 }) {
   const [live, setLive] = useState(false);

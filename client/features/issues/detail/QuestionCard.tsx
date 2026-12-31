@@ -8,6 +8,7 @@ import { t } from "../../../i18n/i18n";
 import { MarkdownWithHtml } from "../../../ui/MarkdownWithHtml";
 import { answerBody, canInvoke, isIssueComment, questionState, type Candidate, type DetailComment, type Question } from "./detail";
 import { draftKey, readDraft, updateDraft, useDraft } from "./drafts";
+import { useIssueLinkPress } from "./useIssueLinkPress";
 
 type ConfirmDoc = {
   addEventListener(type: string, fn: (event: { key?: string; preventDefault(): void }) => void): void;
@@ -26,19 +27,21 @@ type QuestionProps = {
 
 export function QuestionCard(props: QuestionProps) {
   const { ui, item } = props;
+  const openIssueLink = useIssueLinkPress();
   if (!isIssueComment(item, props.issueId) || item.deleted_at) return null;
   const state = questionState(item);
   if (state === "open") return <OpenQuestion {...props} />;
   return (
     <View style={{ gap: 6, alignItems: "flex-start" }}>
       <Tag ui={ui} label={state === "dismissed" ? t("Detail.dismissed") : t("Detail.answered")} tone={state === "dismissed" ? "muted" : "success"} />
-      <MarkdownWithHtml ui={ui}>{item.content || props.question.questions.map((entry) => entry.title).join("\n\n")}</MarkdownWithHtml>
+      <MarkdownWithHtml ui={ui} onLinkPress={openIssueLink}>{item.content || props.question.questions.map((entry) => entry.title).join("\n\n")}</MarkdownWithHtml>
     </View>
   );
 }
 
 function OpenQuestion({ ui, item, issueId, question, agent, canManage, onRefresh }: QuestionProps) {
   const { api, scopeKey, user, toast } = useWorkbench();
+  const openIssueLink = useIssueLinkPress();
   const key = draftKey(scopeKey, issueId, `question:${item.id}`);
   const draft = useDraft(key);
   const { choices = {}, annotations = [], sending } = draft;
@@ -95,7 +98,7 @@ function OpenQuestion({ ui, item, issueId, question, agent, canManage, onRefresh
   return (
     <View style={[ui.s.panel, { padding: 12, gap: 12, borderColor: ui.c.brand }]}>
       <Text style={ui.s.sectionHead}>{t("Detail.question")}</Text>
-      {question.text ? <MarkdownWithHtml ui={ui}>{question.text}</MarkdownWithHtml> : null}
+      {question.text ? <MarkdownWithHtml ui={ui} onLinkPress={openIssueLink}>{question.text}</MarkdownWithHtml> : null}
       {question.questions.map((entry) => {
         const multiple = entry.type === "multiple";
         const choice = Object.hasOwn(choices, entry.id) ? choices[entry.id] : { option_ids: [] };

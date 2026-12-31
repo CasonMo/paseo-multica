@@ -208,3 +208,66 @@ export function webUrl(value: unknown, base?: string) {
     return null;
   }
 }
+
+const ISSUE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISSUE_IDENTIFIER = /^[A-Z][A-Z0-9]*-\d+$/i;
+const ISSUE_RESERVED = /^(?:new|create|search)$/i;
+const OFFICIAL_WEB_HOSTS = new Set(["multica.ai", "www.multica.ai", "app.multica.ai"]);
+
+export function isIssueUuid(value: unknown): value is string {
+  return typeof value === "string" && ISSUE_UUID.test(value);
+}
+
+function issueTarget(value: string) {
+  let target: string;
+  try {
+    target = decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+  if (!(isIssueUuid(target) || ISSUE_IDENTIFIER.test(target)) || ISSUE_RESERVED.test(target)) return null;
+  return target;
+}
+
+export type IssueLinkContext = {
+  baseUrl?: string | null;
+  official?: boolean;
+};
+
+/** 识别 Multica 工单链接（mention://issue 或 Web 工单路径），返回工单 id/identifier。 */
+export function issueLinkTarget(href: string, context: IssueLinkContext = {}): string | null {
+  if (typeof href !== "string" || !href.trim() || /[\u0000-\u001f\\]/.test(href)) return null;
+  const value = href.trim();
+  const mention = /^mention:\/\/issue\/([^/?#\s]+)(?:[?#].*)?$/i.exec(value);
+  if (mention) return issueTarget(mention[1]);
+
+  let url: URL;
+  try {
+    url = new URL(value, context.baseUrl || undefined);
+  } catch {
+    return null;
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null;
+  let segments = url.pathname.split("/").filter(Boolean);
+  let base: URL | null = null;
+  if (context.baseUrl) {
+    try {
+      base = new URL(context.baseUrl);
+    } catch {
+      base = null;
+    }
+  }
+  if (base) {
+    const prefix = base.pathname.split("/").filter(Boolean);
+    if (prefix.length && prefix.every((part, index) => segments[index] === part)) {
+      segments = segments.slice(prefix.length);
+    }
+  }
+  const index = segments.indexOf("issues");
+  if (index < 0 || index > 1) return null;
+  const target = issueTarget(segments[index + 1] ?? "");
+  if (!target) return null;
+  if (base && url.origin === base.origin) return target;
+  if (context.official && url.port === "" && OFFICIAL_WEB_HOSTS.has(url.hostname.toLowerCase())) return target;
+  return null;
+}

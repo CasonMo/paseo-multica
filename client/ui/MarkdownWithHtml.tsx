@@ -210,17 +210,22 @@ export function MarkdownWithHtml({
   ui,
   children,
   transformMarkdown,
+  onLinkPress,
 }: {
   ui: Ui;
   children: string;
   transformMarkdown?: (text: string) => string;
+  onLinkPress?: (href: string) => boolean;
 }) {
+  const intercept = Platform.OS === "web" && Boolean(onLinkPress);
+  const hostRef = useLinkHost(intercept ? onLinkPress : undefined);
   const segments = useMemo(() => splitHtmlFences(children), [children]);
   if (segments.every(segment => segment.kind === "markdown")) {
-    return <Markdown>{transformMarkdown ? transformMarkdown(children) : children}</Markdown>;
+    const content = <Markdown>{transformMarkdown ? transformMarkdown(children) : children}</Markdown>;
+    return intercept ? <View ref={hostRef}>{content}</View> : content;
   }
   return (
-    <View style={{ gap: 10 }}>
+    <View ref={intercept ? hostRef : undefined} style={{ gap: 10 }}>
       {segments.map((segment, index) => {
         const html = segment.kind === "html";
         const text = html ? segment.source : segment.text;
@@ -231,6 +236,50 @@ export function MarkdownWithHtml({
       })}
     </View>
   );
+}
+
+type LinkEvent = {
+  defaultPrevented?: boolean;
+  button?: number;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  target?: unknown;
+  preventDefault(): void;
+  stopPropagation(): void;
+};
+type LinkHost = {
+  addEventListener?(type: string, fn: (event: LinkEvent) => void, capture?: boolean): void;
+  removeEventListener?(type: string, fn: (event: LinkEvent) => void, capture?: boolean): void;
+};
+type LinkAnchor = { getAttribute?(name: string): string | null };
+type LinkTarget = { closest?(selector: string): LinkAnchor | null };
+
+function useLinkHost(onLinkPress?: (href: string) => boolean) {
+  const hostRef = useRef<ComponentRef<typeof View>>(null);
+  const handler = useRef(onLinkPress);
+  handler.current = onLinkPress;
+  const enabled = Boolean(onLinkPress);
+  useEffect(() => {
+    if (!enabled || Platform.OS !== "web") return;
+    const host = hostRef.current as unknown as LinkHost | null;
+    if (!host?.addEventListener) return;
+    const onClick = (event: LinkEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.button !== undefined && event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const target = event.target as LinkTarget | null;
+      const anchor = target?.closest?.("a[href]");
+      const href = anchor?.getAttribute?.("href");
+      if (!href || !handler.current?.(href)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    host.addEventListener("click", onClick, true);
+    return () => host.removeEventListener?.("click", onClick, true);
+  }, [enabled]);
+  return hostRef;
 }
 
 function htmlFence(source: string): string {

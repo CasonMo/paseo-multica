@@ -103,7 +103,8 @@ require confirmation.
   desktop/web can attach files. Binary/text uploads are validated before sending.
 - Edit issue fields, labels, custom properties, parent/child and related issues, blockers,
   linked pull requests, quick actions, pinned comments and comment resolution.
-- Threaded comments and quote replies, `@` agent mentions, HTML/Markdown rendering,
+- Threaded comments and quote replies, `@` agent mentions, HTML/Markdown rendering with
+  Multica issue links (mention URIs and issue URLs) opening in the plugin while other links stay external,
   attachment previews and explicit delete/destructive confirmations. The main composer
   stays below the scrolling discussion and moves above the keyboard; thread replies stay
   inline. Top/bottom jump controls sit above the composer instead of covering list actions.
@@ -227,7 +228,9 @@ require confirmation.
   requests, navigation and form submission are blocked. Fenced Markdown
   (`md`/`markdown`) uses the same host formatting as surrounding prose.
 - **External links:** buttons to the Multica website/GitHub/self-hosted app open in the
-  system browser only after a click. The plugin sends no analytics or background
+  system browser only after a click. Issue links inside task Markdown navigate inside the
+  plugin instead; identifier links use a read-only issue lookup on the configured server.
+  The plugin sends no analytics or background
   requests; the GitHub co-creation banner only opens links visually.
 - **Optional host CLI:** on explicit opt-in, invokes the locally installed `multica`
   binary on the daemon host with fixed arguments. It receives no browser content and

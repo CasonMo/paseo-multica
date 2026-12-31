@@ -9,6 +9,7 @@ import {
   eligibleAgents,
   hideToolDetails,
   isIssueComment,
+  issueLinkTarget,
   issuePatch,
   memberIdentity,
   parseQuestion,
@@ -159,6 +160,30 @@ assert.equal(webUrl("/files/item", "https://example.com"), "https://example.com/
 assert.equal(webUrl("//example.com/path", "https://example.org"), null);
 assert.equal(webUrl("javascript:void(0)"), null);
 assert.equal(webUrl("file:///path"), null);
+
+const link = { baseUrl: "https://multica.example.com", official: false };
+assert.equal(issueLinkTarget("mention://issue/12345678-1234-1234-1234-123456789abc", link), "12345678-1234-1234-1234-123456789abc");
+assert.equal(issueLinkTarget("mention://issue/DEMO-12", link), "DEMO-12");
+assert.equal(issueLinkTarget("mention://issue/DEMO-12?source=comment", link), "DEMO-12");
+assert.equal(issueLinkTarget("https://multica.example.com/workspace-demo/issues/DEMO-12", link), "DEMO-12");
+assert.equal(issueLinkTarget("https://other.example.com/workspace-demo/issues/12345678-1234-1234-1234-123456789abc", link), null);
+assert.equal(issueLinkTarget("https://multica.example.com/issues/12345678-1234-1234-1234-123456789abc", link), "12345678-1234-1234-1234-123456789abc");
+assert.equal(issueLinkTarget("https://multica.ai/workspace-demo/issues/DEMO-12", { ...link, official: true }), "DEMO-12");
+assert.equal(issueLinkTarget("https://multica.ai/workspace-demo/issues/DEMO-12", link), null);
+assert.equal(issueLinkTarget("https://multica.example.com/workspace-demo/issues/new", link), null);
+assert.equal(issueLinkTarget("https://github.com/example/repo/issues/12", link), null);
+assert.equal(issueLinkTarget("https://multica.example.com:8443/workspace-demo/issues/DEMO-12", link), null);
+assert.equal(issueLinkTarget("https://multica.example.com/workspace-demo/issues/%2544EMO-12", link), null);
+assert.equal(issueLinkTarget("mention://issue/%2544EMO-12", link), null);
+assert.equal(issueLinkTarget("/workspace-demo/issues/DEMO-12", link), "DEMO-12");
+assert.equal(issueLinkTarget("https://example.com/multica/workspace-demo/issues/DEMO-12", {
+  baseUrl: "https://example.com/multica",
+  official: false,
+}), "DEMO-12");
+assert.equal(issueLinkTarget("javascript:alert(1)", link), null);
+assert.equal(issueLinkTarget("mailto:example@example.com", link), null);
+assert.equal(issueLinkTarget("mention://issue/", link), null);
+assert.equal(issueLinkTarget("mention://issue/DEMO-12", {}), "DEMO-12");
 
 const messages = [
   { type: "tool_result", call_id: "<call>", output: "result", created_at: "2026-01-01T00:00:03Z" },

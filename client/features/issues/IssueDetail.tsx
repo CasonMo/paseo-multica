@@ -22,6 +22,7 @@ import {
   type Attachment, type DetailComment, type DetailIssue, type IssueEdits,
 } from "./detail/detail";
 import { draftKey, quoteText, readDraft, updateDraft } from "./detail/drafts";
+import { useIssueLinkPress } from "./detail/useIssueLinkPress";
 import { useAction } from "../projects/useAction";
 import { propertySchema, type Property } from "./views/issues";
 import { MarkdownWithHtml } from "../../ui/MarkdownWithHtml";
@@ -81,6 +82,7 @@ export function IssueDetailPage(props: DetailProps) {
 function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComment, startOnRun, onSettled }: DetailProps) {
   const ctx = useWorkbench();
   const { theme, narrow, api, statuses, workspaceId, navigate, toast, scopeKey } = ctx;
+  const openIssueLink = useIssueLinkPress();
   const [boxWidth, setBoxWidth] = useState(0);
   const box = boxWidth > 0 ? boxWidth : embedded ? ctx.width * 0.49 : ctx.width;
   const compact = ctx.compact || (box > 0 && box < 620);
@@ -559,7 +561,7 @@ function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComme
         </PanelSection>
       ) : null}
       {issue.description ? (
-        <MarkdownWithHtml ui={ui}>{issue.description}</MarkdownWithHtml>
+        <MarkdownWithHtml ui={ui} onLinkPress={openIssueLink}>{issue.description}</MarkdownWithHtml>
       ) : (
         <Text style={[ui.s.muted, { fontStyle: "italic" }]}>{t("IssueDetail.46")}</Text>
       )}
@@ -1328,6 +1330,7 @@ function CommentCard({
   runningTask?: TaskRun | null;
   onStopRun?(task: TaskRun): void;
 }) {
+  const openIssueLink = useIssueLinkPress();
   const author = commentAuthor(item, agents, members);
   const question = parseQuestion(item);
   const resolved = Boolean(item.resolved_at);
@@ -1371,7 +1374,7 @@ function CommentCard({
           agent={agents.find((agent) => agent.id === item.author_id)} onRefresh={onRefresh} />
       ) : item.content ? (
         <View style={{ paddingLeft: ui.compact ? 0 : 32 }}>
-          <MarkdownWithHtml ui={ui}>{item.content}</MarkdownWithHtml>
+          <MarkdownWithHtml ui={ui} onLinkPress={openIssueLink}>{item.content}</MarkdownWithHtml>
         </View>
       ) : liveTask || commentNotice(item) ? null : (
         <Text style={[ui.s.tiny, { paddingLeft: 32, fontStyle: "italic" }]}>{t("IssueDetail.145")}</Text>

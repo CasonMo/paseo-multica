@@ -79,8 +79,8 @@ function WorkbenchScreen({ theme, layout, params }: PluginScreenProps) {
     setRoute(routeFrom(params));
   }, [params]);
 
-  const navigate = (page: PageKey, next: Route["params"] = {}) => {
-    if (page === "issue" && next.id && route.page !== "issue" && !next.create) {
+  const navigate = (page: PageKey, next: Route["params"] = {}, options: { full?: boolean } = {}) => {
+    if (page === "issue" && next.id && route.page !== "issue" && !next.create && !options.full) {
       setDetail(next.id);
       return;
     }

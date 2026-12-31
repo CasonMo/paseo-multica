@@ -58,6 +58,8 @@ when explicitly enabled on the host — a constrained local CLI control panel ar
   integrations and approval, capability flags, the API explorer and optional local CLI
   controls. A token is created on the Multica site rather than echoed through this UI.
 - **Discussion and document previews** — Markdown renders as formatted content, including
+  Multica issue links that open the matching issue inside the plugin (other links open
+  externally), and
   `md` and `markdown` fences. On desktop/web, fenced `html` shows a local, sandboxed
   preview with a source toggle. Scripts and external requests are blocked. Large previews
   can expand or scroll; unsupported or oversized source remains readable as code.
