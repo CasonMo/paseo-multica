@@ -23,7 +23,7 @@ const routes = [
   [/^\/api\/me$/, () => D.me],
   [/^\/api\/workspaces$/, () => D.workspaces],
   [/^\/api\/issue-statuses$/, () => ({ statuses: D.statuses.map(status => ({...status, is_system: true, parks_agent: false})) })],
-  [/^\/api\/properties$/, () => ({ properties: [] })],
+  [/^\/api\/properties$/, () => ({ properties: D.properties })],
   [/^\/api\/quick-actions$/, () => ({ quick_actions: [] })],
   [/^\/api\/issues$/, () => ({ issues: D.issues, total: D.issues.length, created_by_user_id: D.me.id })],
   [/^\/api\/issues\/([^/]+)$/, (m) => D.issues.find((i) => i.id === m[1]) ?? D.issues[0]],

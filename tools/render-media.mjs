@@ -298,7 +298,14 @@ const issueDetail = () => {
   s += btn(x + cw - 74, H - 58, L("发送", "Send")).svg;
   s += card(px, 116, pw, 300);
   s += text(px + 14, 142, L("属性", "Attributes"), { size: 13, weight: 600 });
-  const attrs = [[L("状态", "Status"), L("进行中", "In progress")], [L("优先级", "Priority"), L("紧急", "Urgent")], [L("负责人", "Assignee"), agentName(1)], [L("项目", "Project"), projectName(0)], [L("标签", "Labels"), L("示例标签·门禁", "Demo Label·Gate")]];
+  const attrs = [
+    [L("状态", "Status"), L("进行中", "In progress")],
+    [L("优先级", "Priority"), L("紧急", "Urgent")],
+    [L("负责人", "Assignee"), agentName(1)],
+    [L("项目", "Project"), projectName(0)],
+    [L("标签", "Labels"), L("示例标签·门禁", "Demo Label·Gate")],
+    [L("风险", "Risk"), L("低", "Low")],
+  ];
   attrs.forEach(([k, v], i) => {
     const ay = 162 + i * 34;
     s += text(px + 14, ay + 12, k, { size: 12, fill: C.faint });

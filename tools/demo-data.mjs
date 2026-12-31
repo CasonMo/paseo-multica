@@ -34,6 +34,16 @@ export const projects = [
   { id: "proj-demo-01", workspace_id: workspaces[0].id, title: "示例项目·流程仓", description: "虚构项目", status: "active", issue_count: 12, done_count: 7, lead_id: "mem-demo-01", archived_at: null, due_date: null },
   { id: "proj-demo-02", workspace_id: workspaces[0].id, title: "示例项目·投放台", description: "虚构项目", status: "planned", issue_count: 4, done_count: 1, lead_id: "mem-demo-02", archived_at: null, due_date: null },
 ];
+export const properties = [
+  {
+    id: "prop-demo-1",
+    name: "风险",
+    type: "select",
+    archived: false,
+    config: { options: [{ id: "opt-demo-low", name: "低", color: "#3fb950" }, { id: "opt-demo-high", name: "高", color: "#ff7b72" }] },
+  },
+  { id: "prop-demo-2", name: "上线日期", type: "date", archived: false, config: {} },
+];
 export const issueTitles = [
   "示例需求：交接提示先流转 qa_passed",
   "示例需求：判断类材料补推荐与不选会怎样",
@@ -64,6 +74,7 @@ export const issues = issueTitles.map((title, i) => ({
   created_at: iso((i + 3) * 24 * 60 * MIN),
   updated_at: iso((i + 1) * 7 * MIN),
   label_ids: [],
+  properties: i === 0 ? { "prop-demo-1": "opt-demo-low" } : {},
 }));
 export const runs = [
   { id: "task-demo-1", agent_id: "agent-demo-1", status: "completed", kind: "comment", started_at: iso(52 * MIN), completed_at: iso(49 * MIN), created_at: iso(52 * MIN), attempt: 1, result: { output: "虚构产出：已完成示例分析。" }, attribution: { source: "direct_human", initiator: { id: me.id, name: me.name }, evidence: { kind: "comment", ref_id: "cmt-demo-1" } }, usage: [{ provider: "anthropic", model: "claude-demo", input_tokens: 180000, output_tokens: 26000, cache_read_tokens: 90000 }] },

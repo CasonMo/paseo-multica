@@ -14,6 +14,7 @@ export interface IssueStatusEntry {
 }
 
 export type IssueCategory = "unstarted" | "started" | "done" | "closed";
+export type IssuePropertyValue = string | number | boolean | string[];
 
 export interface Issue {
   id: string;
@@ -38,6 +39,7 @@ export interface Issue {
   created_at: string;
   updated_at: string;
   archived_at?: string | null;
+  properties?: Record<string, IssuePropertyValue>;
 }
 
 export interface IssueListResponse {

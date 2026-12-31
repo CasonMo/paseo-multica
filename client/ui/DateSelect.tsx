@@ -16,12 +16,14 @@ export function DateSelect({
   value,
   onChange,
   error,
+  disabled,
 }: {
   ui: Ui;
   label?: string;
   value: string;
   onChange(value: string): void;
   error?: string;
+  disabled?: boolean;
 }) {
   const presets = [
     { value: "", label: t("Date.none") },
@@ -47,6 +49,7 @@ export function DateSelect({
         value={custom ? CUSTOM : matched?.value ?? ""}
         searchable={false}
         placeholder={t("Date.none")}
+        disabled={disabled}
         onChange={(next) => {
           if (next === CUSTOM) {
             setCustomMode(true);
@@ -58,7 +61,7 @@ export function DateSelect({
         options={[...presets, { value: CUSTOM, label: t("Date.custom") }]}
       />
       {custom ? (
-        <Field ui={ui} value={value} onChangeText={onChange} placeholder="YYYY-MM-DD" />
+        <Field ui={ui} value={value} onChangeText={onChange} placeholder="YYYY-MM-DD" disabled={disabled} />
       ) : null}
       {error ? <Text style={[ui.s.tiny, { color: ui.c.danger }]}>{error}</Text> : null}
     </View>

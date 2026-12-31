@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { Avatar, Btn, Divider, Empty, ErrorNote, Field, IconBtn, LoadingRow, Select, Tag, useUi, type Ui } from "../../ui/bits";
 import { AttachmentList, Composer } from "./detail/Composer";
+import { CustomProperties } from "./detail/CustomProperties";
 import { QuestionCard } from "./detail/QuestionCard";
 import { Receipts } from "./detail/RunActions";
 import { QuickActions, Relations } from "./detail/Relations";
@@ -22,6 +23,7 @@ import {
 } from "./detail/detail";
 import { draftKey, quoteText, readDraft, updateDraft } from "./detail/drafts";
 import { useAction } from "../projects/useAction";
+import { propertySchema, type Property } from "./views/issues";
 import { MarkdownWithHtml } from "../../ui/MarkdownWithHtml";
 import { useKeyboardInset } from "../../platform/use-keyboard-inset";
 import { asList, asRecord, usePagedQuery, useQuery } from "../../data/api";
@@ -133,6 +135,13 @@ function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComme
   const issueQuery = useQuery(api, issueId ? `/api/issues/${issueId}` : null, {}, key);
   const detail = issueQuery.data as DetailIssue | null;
   const issue = validId(detail?.id) && detail.id === issueId && (!detail.workspace_id || detail.workspace_id === workspaceId) ? detail : null;
+  const propertyDefinitionsQuery = useQuery(api, issueId ? "/api/properties" : null, {
+    query: { include_usage: false },
+    select: data => asList(data, "properties").flatMap(raw => {
+      const property = propertySchema.safeParse(raw).data;
+      return property && !property.archived && !property.archived_at ? [property] : [];
+    }),
+  }, key);
   const parentQuery = useQuery(api, issue?.parent_issue_id ? `/api/issues/${issue.parent_issue_id}` : null, {}, `${key}:parent`);
   const parent = parentQuery.data && typeof parentQuery.data === "object" ? (parentQuery.data as Issue) : null;
   const childrenQuery = useQuery(
@@ -439,6 +448,7 @@ function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComme
     (label) => (label.resource_type ?? "issue") === "issue" && !attachedIds.has(label.id),
   );
   const project = (projectsQuery.data ?? []).find((item) => item.id === issue.project_id) ?? null;
+  const propertyDefinitions: Property[] = propertyDefinitionsQuery.data ?? [];
   const personOf = (type?: string | null, id?: string | null) => {
     if (!id) return null;
     if (type === "agent") {
@@ -913,6 +923,20 @@ function ScopedDetail({ issueId, embedded = false, onClose, onExpand, focusComme
           </View>
         </PropRow>
       </PanelSection>
+
+      {propertyDefinitions.length > 0 ? (
+        <PanelSection ui={ui} title={t("Fields.properties")}>
+          <CustomProperties
+            ui={ui}
+            issueId={issue.id}
+            properties={propertyDefinitions}
+            values={issue.properties ?? {}}
+            members={members}
+            canManage={canManage && !busy}
+            onChanged={issueQuery.refresh}
+          />
+        </PanelSection>
+      ) : null}
 
       {execution}
 

@@ -9,6 +9,7 @@ assert.deepEqual(changedPreferences({ comments: "all" }, {
 assert.deepEqual(changedPreferences({}, { others_issues: "muted", comments: "key_updates" }), {});
 
 const { actionTargets, archiveRequest, blank, definitionBody, readCatalog, reorder } = await import("../client/features/settings/issueSettingsModel.ts");
+const { parsePropertyDraft, validDateOnly, validHttpUrl } = await import("../client/features/issues/detail/propertyDraft.ts");
 
 const read = (kind, data) => readCatalog(kind, data, "workspace-demo", "viewer-demo");
 const choice = { id: "option-demo", name: "Alpha", color: "#a0b1c2" };
@@ -67,6 +68,19 @@ assert.deepEqual(definitionBody({ ...blank("status"), name: "Resolved", category
   { name: "Resolved", category: "done", color: "#3b82f6", icon: "", description: "" });
 assert.equal(definitionBody({ ...checking, key: "Todo" }), "Fields.invalidKey");
 assert.equal(definitionBody({ ...checking, key: "_bad" }), "Fields.invalidKey");
+assert.equal(validDateOnly("2026-02-28"), true);
+assert.equal(validDateOnly("2026-02-30"), false);
+assert.equal(validHttpUrl("https://example.com/a"), true);
+assert.equal(validHttpUrl("javascript:alert(1)"), false);
+assert.deepEqual(parsePropertyDraft("text", "  hello "), { ok: true, value: "  hello " });
+assert.deepEqual(parsePropertyDraft("text", "   "), { ok: true, value: undefined });
+assert.deepEqual(parsePropertyDraft("number", "42.5"), { ok: true, value: 42.5 });
+assert.deepEqual(parsePropertyDraft("number", "bad"), { ok: false, errorKey: "Detail.invalidNumber" });
+assert.deepEqual(parsePropertyDraft("url", "https://example.com"), { ok: true, value: "https://example.com" });
+assert.deepEqual(parsePropertyDraft("url", "ftp://example.com"), { ok: false, errorKey: "Detail.invalidUrl" });
+assert.deepEqual(parsePropertyDraft("multi_text", "one\n one \ntwo"), { ok: true, value: ["one", "two"] });
+assert.deepEqual(parsePropertyDraft("multi_url", "https://example.com\nbad"), { ok: false, errorKey: "Detail.invalidUrl" });
+assert.deepEqual(parsePropertyDraft("select", "demo"), { ok: false, errorKey: "Detail.unsupportedProperty" });
 
 const shared = { name: "Helper", id: "helper-demo", permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }] };
 const targets = actionTargets([

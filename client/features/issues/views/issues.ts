@@ -108,6 +108,8 @@ const propertyTypes = [
 export const propertySchema = z.object({
   id: z.string().regex(/^[\w-]{1,80}$/), name: z.string(), type: z.enum(propertyTypes),
   archived: z.boolean().optional(), archived_at: z.string().nullish(),
-  config: z.object({ options: z.array(z.object({ id: z.string(), name: z.string() })).optional() }).default({}),
+  config: z.object({
+    options: z.array(z.object({ id: z.string(), name: z.string(), color: z.string().optional() })).optional(),
+  }).default({}),
 });
 export type Property = z.infer<typeof propertySchema>;

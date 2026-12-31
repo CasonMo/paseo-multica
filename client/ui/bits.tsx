@@ -429,6 +429,7 @@ export function IconBtn({
   size = 16,
   busy,
   focusRef,
+  disabled,
 }: {
   ui: Ui;
   icon: string;
@@ -438,19 +439,21 @@ export function IconBtn({
   size?: number;
   busy?: boolean;
   focusRef?: Ref<View>;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       ref={focusRef}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled: Boolean(busy), busy: Boolean(busy) }}
-      disabled={busy}
+      accessibilityState={{ disabled: Boolean(busy || disabled), busy: Boolean(busy) }}
+      disabled={busy || disabled}
       hitSlop={6}
       onPress={onPress}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         ui.s.iconBtn,
-        hovered && { backgroundColor: ui.c.fillHover },
+        hovered && !disabled && { backgroundColor: ui.c.fillHover },
+        disabled && { opacity: 0.45 },
         pressed && ui.s.pressed,
       ]}
     >
@@ -805,6 +808,7 @@ export function Field({
   autoFocus,
   hint,
   maxLength,
+  disabled,
 }: {
   ui: Ui;
   label?: string;
@@ -817,6 +821,7 @@ export function Field({
   autoFocus?: boolean;
   hint?: string;
   maxLength?: number;
+  disabled?: boolean;
 }) {
   return (
     <View style={ui.s.gap6}>
@@ -825,6 +830,7 @@ export function Field({
         accessibilityLabel={label}
         value={value}
         onChangeText={onChangeText}
+        editable={!disabled}
         placeholder={placeholder}
         placeholderTextColor={ui.c.faint}
         secureTextEntry={secureTextEntry}
@@ -837,6 +843,7 @@ export function Field({
           ui.s.input,
           multiline && ui.s.inputMulti,
           code && ui.s.inputCode,
+          disabled && { opacity: 0.6 },
         ]}
       />
       {hint ? <Text style={ui.s.tiny}>{hint}</Text> : null}
